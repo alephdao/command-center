@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Command Center</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #0d1117;
+    color: #c9d1d9;
+    font-family: 'SF Mono', 'Fira Code', 'JetBrains Mono', monospace;
+    font-size: 13px;
+    line-height: 1.5;
+    padding: 16px;
+    min-height: 100vh;
+  }
+
+  .dashboard {
+    max-width: 1400px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .panel {
+    border: 1px solid #30363d;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .panel-header {
+    background: #161b22;
+    padding: 6px 14px;
+    font-weight: 600;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #8b949e;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid #30363d;
+  }
+
+  .panel-header .right { color: #484f58; font-weight: 400; text-transform: none; letter-spacing: 0; }
+
+  /* ══════════════════════════════════════════
+     1. FOCUS BAR — compact due-this-week list
+     ══════════════════════════════════════════ */
+
+  .focus-header { color: #f0883e; }
+
+  .focus-grid {
+    display: flex;
+    gap: 0;
+  }
+
+  .focus-col {
+    flex: 1;
+    border-right: 1px solid #21262d;
+    padding: 6px 10px;
+  }
+
+  .focus-col:last-child { border-right: none; }
+
+  .focus-col-label {
+    font-size: 10px;
+    color: #484f58;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 4px;
+    font-weight: 600;
+  }
+
+  .focus-col-label.today-label { color: #f85149; }
+
+  .focus-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 0;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .focus-item:hover { color: #e6edf3; }
+
+  .focus-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .fd-in_progress { background: #3fb950; }
+  .fd-todo { background: #d29922; }
+  .fd-review { background: #8b8fff; }
+  .fd-blocked { background: #f85149; }
+
+  .focus-title { color: #c9d1d9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .focus-attn {
+    margin-left: auto;
+    font-size: 10px;
+    color: #f85149;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  /* ══════════════════════════════════════════
+     2. KANBAN BOARD
+     ══════════════════════════════════════════ */
+
+  .kanban {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    min-height: 280px;
+  }
+
+  .kanban-col {
+    border-right: 1px solid #30363d;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .kanban-col:last-child { border-right: none; }
+
+  .kanban-col-header {
+    padding: 6px 10px;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #8b949e;
+    background: #161b22;
+    border-bottom: 1px solid #30363d;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .col-count {
+    background: #30363d;
+    color: #8b949e;
+    padding: 0 6px;
+    border-radius: 10px;
+    font-size: 10px;
+    line-height: 16px;
+  }
+
+  .kanban-cards {
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    flex: 1;
+  }
+
+  .card {
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 5px;
+    padding: 7px 9px;
+    font-size: 11px;
+    cursor: pointer;
+    transition: border-color 0.1s;
+  }
+
+  .card:hover { border-color: #484f58; }
+  .card.selected { border-color: #f0883e; background: #1c2333; }
+
+  .card-title { color: #e6edf3; font-weight: 500; margin-bottom: 3px; font-size: 12px; }
+
+  .card-tags { display: flex; gap: 4px; flex-wrap: wrap; }
+
+  .tag {
+    padding: 0 5px;
+    border-radius: 3px;
+    white-space: nowrap;
+    line-height: 15px;
+    font-size: 9px;
+  }
+
+  .tag-branch { background: #0d2347; color: #79c0ff; }
+  .tag-pr { background: #1a1a3e; color: #8b8fff; }
+  .tag-commit { background: #1a2b1a; color: #3fb950; }
+  .tag-session { background: #1f2d1f; color: #56d364; }
+  .tag-repo { background: #1c1c2e; color: #bc8cff; }
+  .tag-worktree { background: #2a1f00; color: #d29922; }
+  .tag-due { background: #3d1a1a; color: #f85149; }
+  .tag-due-soon { background: #2a1f00; color: #d29922; }
+  .tag-attn { background: #3d1a1a; color: #f85149; font-weight: 500; }
+
+  .card-meta {
+    margin-top: 3px;
+    font-size: 9px;
+    color: #484f58;
+  }
+
+  /* ── Command bar ── */
+  .command-bar {
+    display: none;
+    padding: 10px 14px;
+    background: #161b22;
+    border-top: 1px solid #30363d;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .command-bar.visible { display: flex; }
+
+  .command-bar .target-label { font-size: 10px; color: #484f58; }
+
+  .command-bar .target {
+    font-size: 11px;
+    color: #56d364;
+    padding: 4px 10px;
+    background: #1f2d1f;
+    border-radius: 4px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .command-bar .target.no-agent { color: #d29922; background: #2a1f00; }
+
+  .command-bar input {
+    flex: 1;
+    background: #0d1117;
+    border: 1px solid #30363d;
+    color: #e6edf3;
+    font-family: inherit;
+    font-size: 13px;
+    padding: 7px 12px;
+    border-radius: 6px;
+    outline: none;
+  }
+
+  .command-bar input:focus { border-color: #f0883e; }
+  .command-bar input::placeholder { color: #484f58; }
+
+  .send-btn {
+    background: #238636;
+    color: #fff;
+    border: none;
+    padding: 7px 16px;
+    border-radius: 6px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .send-btn:hover { background: #2ea043; }
+
+  /* ══════════════════════════════════════════
+     3. ACTIVITY STREAM
+     ══════════════════════════════════════════ */
+
+  .activity-row {
+    display: grid;
+    grid-template-columns: 48px 90px 50px 1fr;
+    padding: 4px 14px;
+    gap: 8px;
+    align-items: center;
+    border-bottom: 1px solid #21262d;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .activity-row:hover { background: #161b22; }
+
+  .act-time { color: #484f58; font-variant-numeric: tabular-nums; }
+  .act-session { color: #79c0ff; font-size: 11px; }
+  .act-agent { color: #8b949e; font-size: 11px; }
+  .act-desc { color: #c9d1d9; }
+  .act-desc .file { color: #d2a8ff; }
+  .act-desc .commit-msg { color: #3fb950; }
+  .act-desc .pr { color: #8b8fff; }
+
+  .activity-expand {
+    display: none;
+    background: #0a0e14;
+    border: 1px solid #21262d;
+    margin: 2px 14px 6px 14px;
+    border-radius: 6px;
+    padding: 10px 14px;
+    font-size: 11px;
+    color: #8b949e;
+    max-height: 200px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    font-family: inherit;
+    line-height: 1.7;
+  }
+
+  .activity-expand.visible { display: block; }
+  .activity-expand .tool-call { color: #79c0ff; }
+  .activity-expand .output { color: #c9d1d9; }
+  .activity-expand .thinking { color: #484f58; font-style: italic; }
+
+  /* ══════════════════════════════════════════
+     4. AGENTS TABLE
+     ══════════════════════════════════════════ */
+
+  .agent-table { width: 100%; border-collapse: collapse; }
+
+  .agent-table th {
+    text-align: left;
+    padding: 4px 10px;
+    font-size: 10px;
+    color: #484f58;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    border-bottom: 1px solid #21262d;
+    background: #0d1117;
+  }
+
+  .agent-table td {
+    padding: 5px 10px;
+    border-bottom: 1px solid #21262d;
+    font-size: 12px;
+    vertical-align: middle;
+  }
+
+  .agent-table tr:hover { background: #161b22; cursor: pointer; }
+  .agent-table tr:last-child td { border-bottom: none; }
+
+  .agent-dot { font-size: 9px; }
+  .dot-active { color: #3fb950; }
+  .dot-inactive { color: #484f58; }
+  .agent-type { color: #8b949e; }
+  .agent-session { color: #79c0ff; }
+  .agent-dir { color: #c9d1d9; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .agent-status {
+    font-size: 11px;
+    padding: 1px 8px;
+    border-radius: 12px;
+    display: inline-block;
+    font-weight: 500;
+  }
+
+  .as-working { background: #1f3a1f; color: #3fb950; }
+  .as-idle { background: #1c1c1c; color: #6e7681; }
+  .as-thinking { background: #1a1a3e; color: #8b8fff; }
+  .as-awaiting { background: #2a1f00; color: #d29922; }
+  .as-shell { background: #1c1c1c; color: #484f58; }
+
+  .agent-time { color: #484f58; font-size: 11px; }
+  .agent-jump { color: #30363d; font-size: 11px; text-align: center; }
+  .agent-labels { display: flex; gap: 4px; flex-wrap: wrap; }
+
+  /* ── Shared ── */
+  .keyboard-bar {
+    display: flex;
+    gap: 18px;
+    padding: 6px 14px;
+    color: #484f58;
+    font-size: 11px;
+    border-top: 1px solid #21262d;
+  }
+
+  kbd {
+    background: #21262d;
+    border: 1px solid #30363d;
+    border-radius: 3px;
+    padding: 0 5px;
+    font-family: inherit;
+    font-size: 10px;
+    color: #8b949e;
+    line-height: 18px;
+  }
+
+  .muted { color: #484f58; }
+
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: #0d1117; }
+  ::-webkit-scrollbar-thumb { background: #30363d; border-radius: 3px; }
+</style>
+</head>
+<body>
+<div class="dashboard">
+
+  <!-- ═══════════════════════════════════════════════
+       1. FOCUS BAR — compact, due today + this week
+       ═══════════════════════════════════════════════ -->
+  <div class="panel">
+    <div class="panel-header focus-header">
+      <span>Sun Feb 16 &ndash; Fri Feb 21</span>
+      <span class="right">4 due this week</span>
+    </div>
+    <div class="focus-grid">
+      <div class="focus-col">
+        <div class="focus-col-label today-label">Today &middot; Sun 2/16</div>
+        <div class="focus-item"><span class="focus-dot fd-in_progress"></span><span class="focus-title">ROI dashboard KPIs</span></div>
+        <div class="focus-item"><span class="focus-dot fd-todo"></span><span class="focus-title">Transcribe call recordings</span></div>
+      </div>
+      <div class="focus-col">
+        <div class="focus-col-label">Wed 2/19</div>
+        <div class="focus-item"><span class="focus-dot fd-review"></span><span class="focus-title">Booking lead time</span><span class="focus-attn">needs review</span></div>
+        <div class="focus-item"><span class="focus-dot fd-in_progress"></span><span class="focus-title">Corban sync job fix</span></div>
+      </div>
+      <div class="focus-col">
+        <div class="focus-col-label">Fri 2/21</div>
+        <div class="focus-item"><span class="focus-dot fd-todo"></span><span class="focus-title">Demo prep: plumber</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════
+       2. KANBAN BOARD — all tasks
+       ═══════════════════════════════════════════════ -->
+  <div class="panel">
+    <div class="panel-header">
+      <span>Tasks</span>
+      <span class="right">9 total</span>
+    </div>
+    <div class="kanban">
+
+      <!-- BACKLOG -->
+      <div class="kanban-col">
+        <div class="kanban-col-header"><span>Backlog</span><span class="col-count">3</span></div>
+        <div class="kanban-cards">
+          <div class="card" onclick="selectCard(this, null)">
+            <div class="card-title">Corban: fix auth flow</div>
+            <div class="card-tags">
+              <span class="tag tag-repo">corban</span>
+            </div>
+          </div>
+          <div class="card" onclick="selectCard(this, null)">
+            <div class="card-title">Agent Dave: streaming</div>
+            <div class="card-tags">
+              <span class="tag tag-repo">agent-dave</span>
+            </div>
+          </div>
+          <div class="card" onclick="selectCard(this, null)">
+            <div class="card-title">URBIT: data migration</div>
+            <div class="card-tags">
+              <span class="tag tag-repo">urbit</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TODO -->
+      <div class="kanban-col">
+        <div class="kanban-col-header"><span>Todo</span><span class="col-count">2</span></div>
+        <div class="kanban-cards">
+          <div class="card" onclick="selectCard(this, null)">
+            <div class="card-title">Transcribe call recordings</div>
+            <div class="card-tags">
+              <span class="tag tag-repo">klemtek</span>
+              <span class="tag tag-due">due today</span>
+            </div>
+          </div>
+          <div class="card" onclick="selectCard(this, null)">
+            <div class="card-title">Demo prep: plumber</div>
+            <div class="card-tags">
+              <span class="tag tag-repo">klemtek</span>
+              <span class="tag tag-due-soon">due Fri</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- IN PROGRESS -->
+      <div class="kanban-col">
+        <div class="kanban-col-header"><span>In Progress</span><span class="col-count">2</span></div>
+        <div class="kanban-cards">
+          <div class="card selected" onclick="selectCard(this, 'klemtek:1.0')">
+            <div class="card-title">ROI dashboard KPIs</div>
+            <div class="card-tags">
+              <span class="tag tag-session">klemtek:1.0</span>
+              <span class="tag tag-repo">klemtek</span>
+              <span class="tag tag-branch">feat/roi-kpis</span>
+              <span class="tag tag-worktree">/wt/1</span>
+              <span class="tag tag-due">due today</span>
+            </div>
+            <div class="card-meta">last activity 2m ago</div>
+          </div>
+          <div class="card" onclick="selectCard(this, 'corban:1.0')">
+            <div class="card-title">Corban sync job fix</div>
+            <div class="card-tags">
+              <span class="tag tag-session">corban:1.0</span>
+              <span class="tag tag-repo">corban</span>
+              <span class="tag tag-branch">fix/sync-dates</span>
+              <span class="tag tag-commit">def5678</span>
+              <span class="tag tag-due-soon">due Wed</span>
+            </div>
+            <div class="card-meta">last activity &lt;1m ago</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- REVIEW -->
+      <div class="kanban-col">
+        <div class="kanban-col-header"><span>Review</span><span class="col-count">1</span></div>
+        <div class="kanban-cards">
+          <div class="card" onclick="selectCard(this, 'klemtek:2.0')">
+            <div class="card-title">Booking lead time</div>
+            <div class="card-tags">
+              <span class="tag tag-session">klemtek:2.0</span>
+              <span class="tag tag-repo">klemtek</span>
+              <span class="tag tag-branch">feat/lead-time</span>
+              <span class="tag tag-pr">PR #47</span>
+              <span class="tag tag-commit">abc1234</span>
+              <span class="tag tag-worktree">/wt/2</span>
+              <span class="tag tag-attn">needs review</span>
+            </div>
+            <div class="card-meta">last activity 5m ago</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- DONE -->
+      <div class="kanban-col">
+        <div class="kanban-col-header"><span>Done</span><span class="col-count">1</span></div>
+        <div class="kanban-cards">
+          <div class="card" style="opacity:0.5" onclick="selectCard(this, null)">
+            <div class="card-title">Schema migration</div>
+            <div class="card-tags">
+              <span class="tag tag-repo">klemtek</span>
+              <span class="tag tag-commit">e4f9012</span>
+            </div>
+            <div class="card-meta" style="color:#238636">merged to main</div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Command bar -->
+    <div class="command-bar visible" id="commandBar">
+      <span class="target-label">send to</span>
+      <span class="target" id="cmdTarget">klemtek:1.0</span>
+      <input type="text" id="cmdInput" placeholder="Type a command for this agent..." autofocus>
+      <button class="send-btn" onclick="sendCommand()">Send</button>
+    </div>
+
+    <div class="keyboard-bar">
+      <span><kbd>Tab</kbd> columns</span>
+      <span><kbd>&#9650;&#9660;</kbd> select card</span>
+      <span><kbd>Enter</kbd> send command</span>
+      <span><kbd>m</kbd> move</span>
+      <span><kbd>j</kbd> jump to pane</span>
+      <span><kbd>e</kbd> edit</span>
+      <span><kbd>n</kbd> new task</span>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════
+       3. ACTIVITY STREAM
+       ═══════════════════════════════════════════════ -->
+  <div class="panel">
+    <div class="panel-header">
+      <span>Activity</span>
+      <span class="right">click to expand output</span>
+    </div>
+
+    <div class="activity-row" onclick="toggleExpand('exp1')">
+      <span class="act-time">14:32</span>
+      <span class="act-session">klemtek:1.0</span>
+      <span class="act-agent">claude</span>
+      <span class="act-desc">Edited <span class="file">roi_dash/src/components/kpi-card.tsx</span></span>
+    </div>
+    <div class="activity-expand" id="exp1">
+<span class="thinking">Thinking... updating KPI card with trend indicators and sparklines.</span>
+
+<span class="tool-call">Read roi_dash/src/components/kpi-card.tsx</span>
+<span class="output">  1| import { Card } from '@/components/ui/card'
+  2| export function KPICard({ title, value, trend }) {
+  ...</span>
+
+<span class="tool-call">Edit roi_dash/src/components/kpi-card.tsx</span>
+<span class="output">  Lines changed: +28, -4</span>
+
+<span class="tool-call">Bash: npm run typecheck</span>
+<span class="output">  No errors found.</span>
+    </div>
+
+    <div class="activity-row" onclick="toggleExpand('exp2')">
+      <span class="act-time">14:28</span>
+      <span class="act-session">corban:1.0</span>
+      <span class="act-agent">claude</span>
+      <span class="act-desc">Committed: <span class="commit-msg">"fix: date parsing in sync job"</span></span>
+    </div>
+    <div class="activity-expand" id="exp2">
+<span class="tool-call">Bash: git diff app/server/jobs/sync.ts</span>
+<span class="output">  - const date = new Date(row.date)
+  + const date = parseISO(row.date)</span>
+
+<span class="tool-call">Bash: git commit -m "fix: date parsing in sync job"</span>
+<span class="output">  [fix/sync-dates def5678] 1 file changed, 12(+), 3(-)</span>
+    </div>
+
+    <div class="activity-row" onclick="toggleExpand('exp3')">
+      <span class="act-time">14:25</span>
+      <span class="act-session">klemtek:2.0</span>
+      <span class="act-agent">claude</span>
+      <span class="act-desc">Created <span class="pr">PR #47</span>: "Add booking lead time metric"</span>
+    </div>
+    <div class="activity-expand" id="exp3">
+<span class="tool-call">Bash: gh pr create --title "Add booking lead time metric"</span>
+<span class="output">  https://github.com/klemtek/app/pull/47</span>
+    </div>
+
+    <div class="activity-row">
+      <span class="act-time">14:20</span>
+      <span class="act-session">klemtek:3.1</span>
+      <span class="act-agent">codex</span>
+      <span class="act-desc" style="color:#d29922">Waiting for user input...</span>
+    </div>
+
+    <div class="activity-row">
+      <span class="act-time">14:15</span>
+      <span class="act-session">klemtek:1.0</span>
+      <span class="act-agent">claude</span>
+      <span class="act-desc">Read 5 files in <span class="file">roi_dash/src/</span></span>
+    </div>
+
+    <div class="activity-row">
+      <span class="act-time">14:02</span>
+      <span class="act-session">klemtek:2.0</span>
+      <span class="act-agent">claude</span>
+      <span class="act-desc">Tests: <span style="color:#3fb950">14 passed</span>, 0 failed</span>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════
+       4. AGENTS / TMUX PANES
+       ═══════════════════════════════════════════════ -->
+  <div class="panel">
+    <div class="panel-header">
+      <span>Agents &middot; Tmux Panes</span>
+      <span class="right">5 panes &middot; 3 active</span>
+    </div>
+    <table class="agent-table">
+      <thead>
+        <tr>
+          <th style="width:20px"></th>
+          <th>Agent</th>
+          <th>Session</th>
+          <th>Working Dir</th>
+          <th>Repo / Branch / Worktree</th>
+          <th>Status</th>
+          <th>Last</th>
+          <th style="width:32px"></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><span class="agent-dot dot-active">&#9679;</span></td>
+          <td class="agent-type">claude</td>
+          <td class="agent-session">klemtek:1.0</td>
+          <td class="agent-dir">roi_dash/src/components</td>
+          <td><div class="agent-labels"><span class="tag tag-repo">klemtek</span><span class="tag tag-branch">feat/roi-kpis</span><span class="tag tag-worktree">/wt/1</span></div></td>
+          <td><span class="agent-status as-working">Working</span></td>
+          <td class="agent-time">2m</td>
+          <td class="agent-jump"><kbd>1</kbd></td>
+        </tr>
+        <tr>
+          <td><span class="agent-dot dot-active">&#9679;</span></td>
+          <td class="agent-type">claude</td>
+          <td class="agent-session">klemtek:2.0</td>
+          <td class="agent-dir">calltracking_dash/src</td>
+          <td><div class="agent-labels"><span class="tag tag-repo">klemtek</span><span class="tag tag-branch">feat/lead-time</span><span class="tag tag-worktree">/wt/2</span></div></td>
+          <td><span class="agent-status as-idle">Idle</span></td>
+          <td class="agent-time">5m</td>
+          <td class="agent-jump"><kbd>2</kbd></td>
+        </tr>
+        <tr>
+          <td><span class="agent-dot dot-active">&#9679;</span></td>
+          <td class="agent-type">claude</td>
+          <td class="agent-session">corban:1.0</td>
+          <td class="agent-dir">app/server/jobs</td>
+          <td><div class="agent-labels"><span class="tag tag-repo">corban</span><span class="tag tag-branch">fix/sync-dates</span></div></td>
+          <td><span class="agent-status as-thinking">Thinking</span></td>
+          <td class="agent-time">&lt;1m</td>
+          <td class="agent-jump"><kbd>3</kbd></td>
+        </tr>
+        <tr>
+          <td><span class="agent-dot dot-inactive">&#9675;</span></td>
+          <td class="agent-type">codex</td>
+          <td class="agent-session">klemtek:3.1</td>
+          <td class="agent-dir">agent-dave/</td>
+          <td><div class="agent-labels"><span class="tag tag-repo">agent-dave</span></div></td>
+          <td><span class="agent-status as-awaiting">Awaiting</span></td>
+          <td class="agent-time">8m</td>
+          <td class="agent-jump"><kbd>4</kbd></td>
+        </tr>
+        <tr>
+          <td><span class="agent-dot dot-inactive">&#9675;</span></td>
+          <td class="agent-type muted">&mdash;</td>
+          <td class="agent-session">urbit:1.0</td>
+          <td class="agent-dir muted">(shell)</td>
+          <td></td>
+          <td><span class="agent-status as-shell">Shell</span></td>
+          <td class="agent-time muted">&mdash;</td>
+          <td class="agent-jump"><kbd>5</kbd></td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="keyboard-bar">
+      <span><kbd>1</kbd>&ndash;<kbd>5</kbd> jump to pane</span>
+      <span><kbd>r</kbd> refresh</span>
+    </div>
+  </div>
+
+  <div style="color:#30363d; font-size:10px; padding:6px 4px; text-align:center;">
+    100% local &middot; Postgres via SSH tunnel &middot; tmux send-keys &middot; git CLI
+  </div>
+
+</div>
+
+<script>
+  function selectCard(card, session) {
+    document.querySelectorAll('.card').forEach(c => c.classList.remove('selected'));
+    card.classList.add('selected');
+
+    const bar = document.getElementById('commandBar');
+    const target = document.getElementById('cmdTarget');
+
+    if (session) {
+      target.textContent = session;
+      target.classList.remove('no-agent');
+    } else {
+      target.textContent = 'no agent';
+      target.classList.add('no-agent');
+    }
+
+    bar.classList.add('visible');
+    document.getElementById('cmdInput').focus();
+  }
+
+  function toggleExpand(id) {
+    document.getElementById(id).classList.toggle('visible');
+  }
+
+  function sendCommand() {
+    const input = document.getElementById('cmdInput');
+    const target = document.getElementById('cmdTarget').textContent;
+    if (target === 'no agent') {
+      input.placeholder = 'No agent assigned — assign a tmux pane first';
+      input.value = '';
+      return;
+    }
+    console.log(`tmux send-keys -t ${target} "${input.value}" Enter`);
+    const btn = document.querySelector('.send-btn');
+    btn.textContent = 'Sent!';
+    btn.style.background = '#1f6feb';
+    setTimeout(() => { btn.textContent = 'Send'; btn.style.background = ''; }, 1200);
+    input.value = '';
+  }
+
+  document.getElementById('cmdInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') sendCommand();
+  });
+</script>
+</body>
+</html>
