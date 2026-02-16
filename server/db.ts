@@ -376,8 +376,8 @@ const normalizeTask = (row: QueryResultRow): TaskRecord => {
     description: row.description ? String(row.description) : null,
     assignee_key: row.assignee_key ? String(row.assignee_key) : null,
     assignee_name: row.assignee_name ? String(row.assignee_name) : null,
-    priority: String(row.priority ?? "medium"),
-    status: String(row.status ?? "backlog") as TaskRecord["status"],
+    priority: dbPriorityToUiPriority(row.priority),
+    status: dbStatusToUiStatus(String(row.status ?? "backlog")),
     due_date: row.due_date ? String(row.due_date) : null,
     meeting_id: row.meeting_id === null || row.meeting_id === undefined ? null : Number(row.meeting_id),
     meeting_date: row.meeting_date ? String(row.meeting_date) : null,
@@ -578,12 +578,12 @@ class PostgresStore implements DataStore {
     const where: string[] = [];
 
     if (filters.status) {
-      values.push(filters.status);
-      where.push(`status = $${values.length}`);
+      values.push(uiStatusToDbStatus(filters.status));
+      where.push(`status::text = $${values.length}`);
     }
     if (filters.project_key) {
       values.push(filters.project_key);
-      where.push(`project_key = $${values.length}`);
+      where.push(`project::text = $${values.length}`);
     }
     if (filters.archived_only) {
       where.push("archived_at is not null");
@@ -592,13 +592,13 @@ class PostgresStore implements DataStore {
     }
 
     const whereSql = where.length > 0 ? ` where ${where.join(" and ")}` : "";
-    const query = `select ${TASK_SELECT} from tasks${whereSql} order by updated_at desc, id desc`;
+    const query = `select ${DB_TASK_SELECT} from tasks${whereSql} order by updated_at desc, id desc`;
     const result = await this.pool.query(query, values);
     return result.rows.map((row) => normalizeTask(row));
   }
 
   async getTask(id: number): Promise<TaskRecord | null> {
-    const result = await this.pool.query(`select ${TASK_SELECT} from tasks where id = $1`, [id]);
+    const result = await this.pool.query(`select ${DB_TASK_SELECT} from tasks where id = $1`, [id]);
     if (!result.rows[0]) {
       return null;
     }
@@ -611,7 +611,7 @@ class PostgresStore implements DataStore {
         update tasks
         set archived_at = ${archived ? "now()" : "null"}, updated_at = now()
         where id = $1
-        returning ${TASK_SELECT}
+        returning ${DB_TASK_SELECT}
       `,
       [id],
     );
@@ -629,23 +629,19 @@ class PostgresStore implements DataStore {
   }
 
   async createTask(input: TaskCreateInput): Promise<TaskRecord> {
-    const status = TASK_STATUSES.includes((input.status ?? "backlog") as TaskRecord["status"])
-      ? input.status ?? "backlog"
-      : "backlog";
-
-    const priority = TASK_PRIORITIES.includes((input.priority ?? "medium") as "high" | "medium" | "low")
-      ? input.priority ?? "medium"
-      : "medium";
+    const status = uiStatusToDbStatus(String(input.status ?? "backlog"));
+    const priority = uiPriorityToDbPriority(input.priority ?? "medium");
+    const project = DB_PROJECT_VALUES.has(input.project_key) ? input.project_key : "other";
+    const assignedTo = input.assignee_name ?? input.assignee_key ?? null;
 
     const values = [
-      input.project_key,
+      project,
       input.title,
       input.description ?? null,
-      input.assignee_key ?? null,
-      input.assignee_name ?? null,
       priority,
       status,
       input.due_date ?? null,
+      assignedTo,
       input.plan_path ?? null,
       input.test_results_path ?? null,
       JSON.stringify(input.commits ?? []),
@@ -658,14 +654,13 @@ class PostgresStore implements DataStore {
     const result = await this.pool.query(
       `
         insert into tasks (
-          project_key,
+          project,
           title,
           description,
-          assignee_key,
-          assignee_name,
           priority,
           status,
           due_date,
+          assigned_to,
           plan_path,
           test_results_path,
           commits,
@@ -675,23 +670,22 @@ class PostgresStore implements DataStore {
           git_branch
         )
         values (
-          $1,
+          $1::task_project,
           $2,
           $3,
           $4,
-          $5,
+          $5::task_status,
           $6,
           $7,
           $8,
           $9,
-          $10,
+          $10::jsonb,
           $11::jsonb,
-          $12::jsonb,
+          $12,
           $13,
-          $14,
-          $15
+          $14
         )
-        returning ${TASK_SELECT}
+        returning ${DB_TASK_SELECT}
       `,
       values,
     );
@@ -731,7 +725,7 @@ class PostgresStore implements DataStore {
         update tasks
         set ${assignments.join(", ")}, updated_at = now()
         where id = $${idIndex}
-        returning ${TASK_SELECT}
+        returning ${DB_TASK_SELECT}
       `,
       values,
     );

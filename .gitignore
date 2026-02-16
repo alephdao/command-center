@@ -8,4 +8,5 @@ dist/
 playwright-report/
 test-results/
 archive/e2e-smoke.png
+specs/archive/e2e-smoke.png
 .agent-notes/
