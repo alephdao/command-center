@@ -1,0 +1,410 @@
+import "./style.css";
+import { api } from "./api";
+import { renderActivityFlow } from "./activity-flow";
+import { renderCommandBar } from "./command-bar";
+import { renderCreateTask, type TaskDraft } from "./create-task";
+import { renderFocusBar } from "./focus-bar";
+import { renderKanban } from "./kanban";
+import { renderTaskDetail } from "./task-detail";
+import { resolveTaskTarget } from "./tmux-target";
+import type {
+  TaskPatchInput,
+  TaskRecord,
+  TaskStatus,
+  TmuxActivityRecord,
+  TmuxSessionRecord,
+} from "./types";
+
+const app = document.querySelector<HTMLDivElement>("#app");
+const modalRoot = document.querySelector<HTMLDivElement>("#modal-root");
+const toastRoot = document.querySelector<HTMLDivElement>("#toast-root");
+
+if (!app || !modalRoot || !toastRoot) {
+  throw new Error("Missing app mount nodes");
+}
+
+app.innerHTML = `
+  <main class="dashboard">
+    <div id="create-root"></div>
+    <div id="focus-root"></div>
+    <div id="activity-root"></div>
+    <div id="kanban-root"></div>
+  </main>
+`;
+
+const createRoot = app.querySelector<HTMLDivElement>("#create-root");
+const focusRoot = app.querySelector<HTMLDivElement>("#focus-root");
+const activityRoot = app.querySelector<HTMLDivElement>("#activity-root");
+const kanbanRoot = app.querySelector<HTMLDivElement>("#kanban-root");
+
+if (!createRoot || !focusRoot || !activityRoot || !kanbanRoot) {
+  throw new Error("Unable to initialize app layout");
+}
+
+type AppState = {
+  tasks: TaskRecord[];
+  selectedTaskId: number | null;
+  modalTaskId: number | null;
+  tmuxSessions: TmuxSessionRecord[];
+  tmuxActivity: TmuxActivityRecord[];
+  activityLimit: number;
+  loading: boolean;
+  creatingTask: boolean;
+  createOpen: boolean;
+  createDraft: TaskDraft;
+};
+
+const state: AppState = {
+  tasks: [],
+  selectedTaskId: null,
+  modalTaskId: null,
+  tmuxSessions: [],
+  tmuxActivity: [],
+  activityLimit: 5,
+  loading: true,
+  creatingTask: false,
+  createOpen: false,
+  createDraft: {
+    title: "",
+    project_key: "klemtek",
+    status: "backlog",
+    priority: "medium",
+    due_date: "",
+    description: "",
+    tmux_session: "",
+  },
+};
+
+const PROJECT_SESSION_MAP: Record<string, string> = {
+  klemtek: "default",
+  corban: "corban",
+  urbit: "urbit",
+};
+
+const getTaskById = (taskId: number | null): TaskRecord | null => {
+  if (!taskId) {
+    return null;
+  }
+  return state.tasks.find((task) => task.id === taskId) ?? null;
+};
+
+const mergeTask = (next: TaskRecord): void => {
+  const index = state.tasks.findIndex((task) => task.id === next.id);
+  if (index < 0) {
+    state.tasks = [next, ...state.tasks];
+    return;
+  }
+
+  const copy = [...state.tasks];
+  copy[index] = next;
+  state.tasks = copy;
+};
+
+const toast = (message: string, kind?: "error"): void => {
+  const node = document.createElement("div");
+  node.className = `toast${kind ? ` ${kind}` : ""}`;
+  node.textContent = message;
+  toastRoot.append(node);
+
+  window.setTimeout(() => {
+    node.remove();
+  }, 3400);
+};
+
+const renderActivityPanel = (): void => {
+  renderActivityFlow(activityRoot, {
+    activities: state.tmuxActivity,
+    limit: state.activityLimit,
+    onLimitChange: (limit) => {
+      state.activityLimit = limit;
+      renderActivityPanel();
+      void loadTmuxActivity();
+    },
+  });
+};
+
+const sendTaskCommand = async (
+  task: TaskRecord,
+  command: string,
+): Promise<{ target: string }> => {
+  const response = await api.sendTmuxCommand({
+    task_id: task.id,
+    target: resolveTaskTarget(task) ?? undefined,
+    keys: command,
+  });
+
+  if (response.task) {
+    mergeTask(response.task);
+    render();
+  } else {
+    void loadTasks();
+  }
+
+  return { target: response.target };
+};
+
+const render = (): void => {
+  renderCreateTask(createRoot, {
+    open: state.createOpen,
+    creating: state.creatingTask,
+    draft: state.createDraft,
+    onToggle: () => {
+      state.createOpen = !state.createOpen;
+      render();
+    },
+    onChange: (patch) => {
+      state.createDraft = {
+        ...state.createDraft,
+        ...patch,
+      };
+    },
+    onCreate: async () => {
+      if (!state.createDraft.title.trim()) {
+        toast("Title is required.", "error");
+        return;
+      }
+
+      state.creatingTask = true;
+      render();
+
+      try {
+        const projectSession = PROJECT_SESSION_MAP[state.createDraft.project_key] ?? "";
+        const created = await api.createTask({
+          title: state.createDraft.title.trim(),
+          project_key: state.createDraft.project_key,
+          status: state.createDraft.status,
+          priority: state.createDraft.priority,
+          due_date: state.createDraft.due_date || null,
+          description: state.createDraft.description.trim() || null,
+          tmux_session: state.createDraft.tmux_session.trim() || projectSession || null,
+        });
+
+        mergeTask(created);
+        state.selectedTaskId = created.id;
+        state.createOpen = false;
+        state.createDraft = {
+          title: "",
+          project_key: state.createDraft.project_key,
+          status: "backlog",
+          priority: "medium",
+          due_date: "",
+          description: "",
+          tmux_session: "",
+        };
+        toast("Task created.");
+        render();
+      } catch (error) {
+        toast(error instanceof Error ? error.message : String(error), "error");
+      } finally {
+        state.creatingTask = false;
+        render();
+      }
+    },
+  });
+
+  renderFocusBar(focusRoot, {
+    tasks: state.tasks,
+    onOpenTask: (taskId) => {
+      state.selectedTaskId = taskId;
+      state.modalTaskId = taskId;
+      render();
+    },
+  });
+
+  renderActivityPanel();
+
+  renderKanban(kanbanRoot, {
+    tasks: state.tasks,
+    selectedTaskId: state.selectedTaskId,
+    onSelectTask: (taskId) => {
+      state.selectedTaskId = taskId;
+      render();
+    },
+    onOpenTask: (taskId) => {
+      state.modalTaskId = taskId;
+      render();
+    },
+    onMoveTask: async (taskId, status) => {
+      await moveTaskStatus(taskId, status);
+    },
+  });
+
+  const kanbanPanel = kanbanRoot.querySelector<HTMLElement>(".panel");
+  if (kanbanPanel) {
+    const commandHost = document.createElement("div");
+    kanbanPanel.append(commandHost);
+    renderCommandBar(commandHost, {
+      selectedTask: getTaskById(state.selectedTaskId),
+      onSend: async (task, command) => {
+        return sendTaskCommand(task, command);
+      },
+      onToast: toast,
+    });
+  }
+
+  renderTaskDetail(modalRoot, {
+    task: getTaskById(state.modalTaskId),
+    visible: state.modalTaskId !== null,
+    onClose: () => {
+      state.modalTaskId = null;
+      render();
+    },
+    onPatch: async (taskId, patch) => {
+      await patchTask(taskId, patch);
+    },
+    onSendTmux: async (task, command) => {
+      return sendTaskCommand(task, command);
+    },
+    onArchive: async (taskId, archived) => {
+      try {
+        const updated = await api.archiveTask(taskId, archived);
+        mergeTask(updated);
+        if (archived) {
+          if (state.selectedTaskId === taskId) {
+            state.selectedTaskId = null;
+          }
+          state.modalTaskId = null;
+        }
+        toast(archived ? "Task archived." : "Task restored.");
+        render();
+      } catch (error) {
+        toast(error instanceof Error ? error.message : String(error), "error");
+      }
+    },
+    onDelete: async (taskId) => {
+      try {
+        await api.deleteTask(taskId);
+        state.tasks = state.tasks.filter((task) => task.id !== taskId);
+        if (state.selectedTaskId === taskId) {
+          state.selectedTaskId = null;
+        }
+        if (state.modalTaskId === taskId) {
+          state.modalTaskId = null;
+        }
+        toast("Task deleted.");
+        render();
+      } catch (error) {
+        toast(error instanceof Error ? error.message : String(error), "error");
+      }
+    },
+    onLoadMeetings: async (task) => {
+      const today = new Date();
+      const fromDate = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 28)
+        .toISOString()
+        .slice(0, 10);
+      const toDate = today.toISOString().slice(0, 10);
+
+      return api.listMeetings({
+        project_key: task.project_key,
+        from: fromDate,
+        to: toDate,
+      });
+    },
+    onLoadMessages: async (_task) => {
+      const today = new Date();
+      const fromDate = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 14)
+        .toISOString()
+        .slice(0, 10);
+      return api.listMessages({ from: fromDate, limit: 50 });
+    },
+    onToast: toast,
+  });
+};
+
+const moveTaskStatus = async (taskId: number, status: TaskStatus): Promise<void> => {
+  const existing = getTaskById(taskId);
+  if (!existing || existing.status === status) {
+    return;
+  }
+
+  const snapshot = [...state.tasks];
+  state.tasks = state.tasks.map((task) => (task.id === taskId ? { ...task, status } : task));
+  render();
+
+  try {
+    const patched = await api.patchTask(taskId, { status });
+
+    if (status === "todo" && !patched.tmux_session) {
+      const mapped = PROJECT_SESSION_MAP[patched.project_key];
+      if (mapped) {
+        const withSession = await api.patchTask(taskId, { tmux_session: mapped });
+        mergeTask(withSession);
+      } else {
+        mergeTask(patched);
+      }
+    } else {
+      mergeTask(patched);
+    }
+
+    render();
+  } catch (error) {
+    state.tasks = snapshot;
+    render();
+    toast(error instanceof Error ? error.message : String(error), "error");
+  }
+};
+
+const patchTask = async (taskId: number, patch: TaskPatchInput): Promise<void> => {
+  try {
+    const patched = await api.patchTask(taskId, patch);
+    mergeTask(patched);
+    render();
+  } catch (error) {
+    toast(error instanceof Error ? error.message : String(error), "error");
+  }
+};
+
+const loadTasks = async (): Promise<void> => {
+  try {
+    const tasks = await api.listTasks();
+    state.tasks = tasks;
+    state.loading = false;
+
+    if (state.selectedTaskId && !tasks.find((task) => task.id === state.selectedTaskId)) {
+      state.selectedTaskId = null;
+    }
+    if (state.modalTaskId && !tasks.find((task) => task.id === state.modalTaskId)) {
+      state.modalTaskId = null;
+    }
+
+    render();
+  } catch (error) {
+    state.loading = false;
+    toast(error instanceof Error ? error.message : String(error), "error");
+  }
+};
+
+const loadTmuxSessions = async (): Promise<void> => {
+  try {
+    state.tmuxSessions = await api.listTmuxSessions();
+  } catch {
+    state.tmuxSessions = [];
+  }
+};
+
+const loadTmuxActivity = async (): Promise<void> => {
+  try {
+    state.tmuxActivity = await api.listTmuxActivity(state.activityLimit, 30);
+    renderActivityPanel();
+  } catch {
+    state.tmuxActivity = [];
+    renderActivityPanel();
+  }
+};
+
+render();
+void loadTasks();
+void loadTmuxSessions();
+void loadTmuxActivity();
+
+window.setInterval(() => {
+  void loadTasks();
+}, 15_000);
+
+window.setInterval(() => {
+  void loadTmuxSessions();
+}, 10_000);
+
+window.setInterval(() => {
+  void loadTmuxActivity();
+}, 3_000);
