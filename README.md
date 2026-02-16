@@ -61,14 +61,9 @@ ssh -N -L <local-port>:localhost:5432 <remote-host-alias>
 
 ## Project and tmux Mapping
 
-These env vars control where tmux windows are created and which working directory they use:
-
-- `COMMAND_CENTER_PROJECT_KLEMTEK_SESSION`
-- `COMMAND_CENTER_PROJECT_KLEMTEK_PATH`
-- `COMMAND_CENTER_PROJECT_CORBAN_SESSION`
-- `COMMAND_CENTER_PROJECT_CORBAN_PATH`
-- `COMMAND_CENTER_PROJECT_URBIT_SESSION`
-- `COMMAND_CENTER_PROJECT_URBIT_PATH`
+Project mapping env vars control where tmux windows are created and which working directory they use.
+This app has three project slots. Configure each slot with a `*_SESSION` and `*_PATH` pair in your `.env`.
+Use `.env.example` as the reference for the exact variable names used by the current build.
 
 If a path is empty, tmux window creation still works, but no `-c <path>` is passed.
 
