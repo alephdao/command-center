@@ -3,7 +3,13 @@ import type { TmuxActivityRecord } from "./types";
 type ActivityFlowOptions = {
   activities: TmuxActivityRecord[];
   limit: number;
+  projectFilter: string;
+  channelSearch: string;
+  channelProjectMap: Record<string, string>;
+  sessionProjectMap: Record<string, string>;
   onLimitChange: (limit: number) => void;
+  onProjectFilterChange: (project: string) => void;
+  onChannelSearchChange: (query: string) => void;
 };
 
 const formatRelative = (epochSeconds: number): string => {
@@ -36,6 +42,29 @@ const escapeHtml = (value: string): string =>
     .replace(/'/g, "&#39;");
 
 export const renderActivityFlow = (container: HTMLElement, options: ActivityFlowOptions): void => {
+  const resolveProject = (activity: TmuxActivityRecord): string => {
+    const channelKey = activity.target.replace(/\.\d+$/, "");
+    return (
+      options.channelProjectMap[channelKey] ??
+      options.sessionProjectMap[activity.session] ??
+      "other"
+    );
+  };
+  const projectOptions = [...new Set(options.activities.map((activity) => resolveProject(activity)))].sort(
+    (a, b) => a.localeCompare(b),
+  );
+  const search = options.channelSearch.trim().toLowerCase();
+  const filteredActivities = options.activities.filter((activity) => {
+    const project = resolveProject(activity);
+    if (options.projectFilter !== "all" && project !== options.projectFilter) {
+      return false;
+    }
+    if (search && !`${activity.target} ${activity.session}`.toLowerCase().includes(search)) {
+      return false;
+    }
+    return true;
+  });
+
   const panel = document.createElement("section");
   panel.className = "panel";
 
@@ -43,13 +72,31 @@ export const renderActivityFlow = (container: HTMLElement, options: ActivityFlow
     <div class="panel-header">
       <span>Tmux Activity</span>
       <div class="activity-controls">
-        <span class="right">last active panes</span>
+        <span class="right">${filteredActivities.length} shown</span>
         <select class="select-input activity-select" id="activity-limit">
           ${[5, 10, 20, 40]
             .map((count) => `<option value="${count}" ${count === options.limit ? "selected" : ""}>${count}</option>`)
             .join("")}
         </select>
       </div>
+    </div>
+    <div class="activity-toolbar">
+      <select class="select-input activity-project-filter" id="activity-project-filter">
+        <option value="all" ${options.projectFilter === "all" ? "selected" : ""}>All Projects</option>
+        ${projectOptions
+          .map(
+            (project) =>
+              `<option value="${escapeHtml(project)}" ${options.projectFilter === project ? "selected" : ""}>${escapeHtml(project)}</option>`,
+          )
+          .join("")}
+      </select>
+      <input
+        class="text-input activity-search"
+        id="activity-channel-search"
+        type="search"
+        placeholder="Search tmux channel"
+        value="${escapeHtml(options.channelSearch)}"
+      />
     </div>
     <div class="activity-list"></div>
   `;
@@ -62,22 +109,35 @@ export const renderActivityFlow = (container: HTMLElement, options: ActivityFlow
     }
   });
 
+  const projectSelect = panel.querySelector<HTMLSelectElement>("#activity-project-filter");
+  projectSelect?.addEventListener("change", () => {
+    options.onProjectFilterChange(projectSelect.value);
+  });
+
+  const channelSearchInput = panel.querySelector<HTMLInputElement>("#activity-channel-search");
+  channelSearchInput?.addEventListener("input", () => {
+    options.onChannelSearchChange(channelSearchInput.value);
+  });
+
   const list = panel.querySelector<HTMLDivElement>(".activity-list");
   if (!list) {
     container.replaceChildren(panel);
     return;
   }
 
-  if (options.activities.length === 0) {
+  if (filteredActivities.length === 0) {
     const empty = document.createElement("div");
     empty.className = "card-empty";
-    empty.textContent = "No tmux activity yet.";
+    empty.textContent =
+      options.activities.length === 0
+        ? "No tmux activity yet."
+        : "No tmux activity matches current filters.";
     list.append(empty);
     container.replaceChildren(panel);
     return;
   }
 
-  for (const activity of options.activities) {
+  for (const activity of filteredActivities) {
     const row = document.createElement("div");
     row.className = "activity-item";
 

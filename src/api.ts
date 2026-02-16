@@ -143,4 +143,26 @@ export const api = {
     );
     return body.activities;
   },
+
+  sendDevChat: async (message: string): Promise<{ ok: true; target: string }> => {
+    return fetchJson<{ ok: true; target: string }>("/api/dev-chat/send", {
+      method: "POST",
+      body: JSON.stringify({ message }),
+    });
+  },
+
+  stopDevChat: async (): Promise<{ ok: true; target: string }> => {
+    return fetchJson<{ ok: true; target: string }>("/api/dev-chat/stop", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+  },
+
+  getDevChatOutput: async (lines?: number): Promise<{ output: string; target: string }> => {
+    return fetchJson<{ output: string; target: string }>(
+      withQuery("/api/dev-chat/output", {
+        lines: lines ? String(lines) : undefined,
+      }),
+    );
+  },
 };

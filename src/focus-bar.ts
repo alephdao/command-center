@@ -1,9 +1,10 @@
-import { formatFocusDue, formatWeekRange, inThisWeek, parseIsoDate, sortFocusTasks } from "./date-utils";
+import { formatFocusDue, parseIsoDate } from "./date-utils";
 import type { TaskRecord } from "./types";
 
-type FocusBarOptions = {
+type PinnedBarOptions = {
   tasks: TaskRecord[];
   onOpenTask: (taskId: number) => void;
+  onTogglePin: (taskId: number, pinned: boolean) => Promise<void>;
 };
 
 const STATUS_DOT_CLASS: Record<TaskRecord["status"], string> = {
@@ -15,112 +16,88 @@ const STATUS_DOT_CLASS: Record<TaskRecord["status"], string> = {
   done: "dot-done",
 };
 
-const formatColumnLabel = (date: Date): string => {
-  const now = new Date();
-  const isToday =
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate();
+const escapeHtml = (value: string): string =>
+  value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 
-  const fmt = new Intl.DateTimeFormat("en-US", {
-    weekday: "short",
-    month: "numeric",
-    day: "numeric",
-  });
-
-  return isToday ? `Today - ${fmt.format(date)}` : fmt.format(date);
-};
-
-const collectColumns = (tasks: TaskRecord[]): Array<{ label: string; key: string; items: TaskRecord[]; today: boolean }> => {
-  const map = new Map<string, TaskRecord[]>();
-
-  for (const task of tasks) {
-    const date = parseIsoDate(task.due_date);
-    if (!date || !inThisWeek(task.due_date)) {
-      continue;
+const sortPinnedTasks = (tasks: TaskRecord[]): TaskRecord[] =>
+  [...tasks].sort((a, b) => {
+    const aDate = parseIsoDate(a.due_date)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+    const bDate = parseIsoDate(b.due_date)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+    if (aDate !== bDate) {
+      return aDate - bDate;
     }
 
-    const key = task.due_date as string;
-    if (!map.has(key)) {
-      map.set(key, []);
-    }
-    map.get(key)?.push(task);
-  }
-
-  const now = new Date();
-  const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-
-  if (!map.has(todayKey)) {
-    map.set(todayKey, []);
-  }
-
-  const keys = [...map.keys()].sort();
-
-  return keys.slice(0, 4).map((key) => {
-    const date = parseIsoDate(key)!;
-    return {
-      key,
-      label: formatColumnLabel(date),
-      items: sortFocusTasks(map.get(key) ?? []),
-      today: key === todayKey,
-    };
+    const aUpdated = new Date(a.updated_at).getTime();
+    const bUpdated = new Date(b.updated_at).getTime();
+    return bUpdated - aUpdated;
   });
-};
 
-export const renderFocusBar = (container: HTMLElement, options: FocusBarOptions): void => {
-  const activeTasks = options.tasks.filter((task) => task.status !== "done");
-  const dueThisWeek = activeTasks.filter((task) => inThisWeek(task.due_date));
-  const columns = collectColumns(dueThisWeek);
+export const renderPinnedBar = (container: HTMLElement, options: PinnedBarOptions): void => {
+  const pinnedTasks = sortPinnedTasks(
+    options.tasks.filter((task) => task.is_pinned && !task.archived_at && task.status !== "done"),
+  );
 
   const panel = document.createElement("section");
   panel.className = "panel";
 
   panel.innerHTML = `
-    <div class="panel-header focus-header">
-      <span>${formatWeekRange()}</span>
-      <span class="right">${dueThisWeek.length} due this week</span>
+    <div class="panel-header pinned-header">
+      <span>Pinned Tasks</span>
+      <span class="right">${pinnedTasks.length} pinned</span>
     </div>
-    <div class="focus-grid"></div>
+    <div class="pinned-list"></div>
   `;
 
-  const grid = panel.querySelector<HTMLDivElement>(".focus-grid");
-  if (!grid) {
+  const list = panel.querySelector<HTMLDivElement>(".pinned-list");
+  if (!list) {
     container.replaceChildren(panel);
     return;
   }
 
-  for (const column of columns) {
-    const col = document.createElement("div");
-    col.className = "focus-col";
+  if (pinnedTasks.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "pinned-empty";
+    empty.textContent = "No pinned tasks yet. Pin any card to keep it at the top.";
+    list.append(empty);
+    container.replaceChildren(panel);
+    return;
+  }
 
-    const label = document.createElement("div");
-    label.className = `focus-col-label${column.today ? " today" : ""}`;
-    label.textContent = column.label;
-    col.append(label);
+  for (const task of pinnedTasks) {
+    const item = document.createElement("article");
+    item.className = "pinned-item";
 
-    if (column.items.length === 0) {
-      const empty = document.createElement("div");
-      empty.className = "focus-empty";
-      empty.textContent = "No due tasks";
-      col.append(empty);
-    } else {
-      for (const task of column.items) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "focus-item";
-        button.addEventListener("click", () => options.onOpenTask(task.id));
+    const openButton = document.createElement("button");
+    openButton.type = "button";
+    openButton.className = "pinned-main";
+    openButton.addEventListener("click", () => options.onOpenTask(task.id));
+    openButton.innerHTML = `
+      <span class="focus-dot ${STATUS_DOT_CLASS[task.status]}"></span>
+      <span class="pinned-title">${escapeHtml(task.title)}</span>
+      <span class="pinned-meta">${escapeHtml(task.project_key)}${task.due_date ? ` - ${escapeHtml(formatFocusDue(task.due_date))}` : " - no due"}</span>
+    `;
 
-        button.innerHTML = `
-          <span class="focus-dot ${STATUS_DOT_CLASS[task.status]}"></span>
-          <span class="focus-title">${task.title}</span>
-          <span class="focus-due">${formatFocusDue(task.due_date)}</span>
-        `;
-
-        col.append(button);
+    const pinButton = document.createElement("button");
+    pinButton.type = "button";
+    pinButton.className = "button secondary tiny pinned-toggle";
+    pinButton.textContent = "Unpin";
+    pinButton.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      pinButton.disabled = true;
+      try {
+        await options.onTogglePin(task.id, false);
+      } finally {
+        pinButton.disabled = false;
       }
-    }
+    });
 
-    grid.append(col);
+    item.append(openButton, pinButton);
+    list.append(item);
   }
 
   container.replaceChildren(panel);

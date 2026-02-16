@@ -43,6 +43,7 @@ export type TaskRecord = {
   tmux_session: string | null;
   tmux_window: string | null;
   git_branch: string | null;
+  is_pinned: boolean;
 };
 
 export type MeetingRecord = {
@@ -100,6 +101,7 @@ export type TaskPatchInput = Partial<
     | "assignee_key"
     | "assignee_name"
     | "project_key"
+    | "is_pinned"
   >
 >;
 
@@ -119,6 +121,7 @@ export type TaskCreateInput = {
   tmux_session?: string | null;
   tmux_window?: string | null;
   git_branch?: string | null;
+  is_pinned?: boolean;
 };
 
 export type HealthResponse = {

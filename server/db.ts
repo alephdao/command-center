@@ -48,7 +48,7 @@ type DataStore = {
   listMessages: (filters: MessageFilters) => Promise<MessageRecord[]>;
 };
 
-const DB_TASK_SELECT = `
+const buildTaskSelect = (supportsTaskPinning: boolean): string => `
   id,
   project::text as project_key,
   title,
@@ -72,10 +72,29 @@ const DB_TASK_SELECT = `
   pr_info,
   tmux_session,
   tmux_window,
-  git_branch
+  git_branch,
+  ${supportsTaskPinning ? "coalesce(is_pinned, false)" : "false"} as is_pinned
 `;
 
 const DB_PROJECT_VALUES = new Set(["klemtek", "corban", "lightning", "rachel", "other", "urbit"]);
+
+const detectTaskPinningColumn = async (pool: Pool): Promise<boolean> => {
+  try {
+    const result = await pool.query(
+      `
+        select exists(
+          select 1
+          from information_schema.columns
+          where table_name = 'tasks'
+            and column_name = 'is_pinned'
+        ) as has_column
+      `,
+    );
+    return Boolean(result.rows[0]?.has_column);
+  } catch {
+    return false;
+  }
+};
 
 const dbStatusToUiStatus = (value: string): TaskRecord["status"] => {
   if (value === "doing") {
@@ -146,6 +165,7 @@ const UPDATE_KEYS = new Set<keyof TaskPatchInput>([
   "assignee_key",
   "assignee_name",
   "project_key",
+  "is_pinned",
 ]);
 
 const FALLBACK_TASKS: TaskRecord[] = [
@@ -174,6 +194,7 @@ const FALLBACK_TASKS: TaskRecord[] = [
     tmux_session: "default",
     tmux_window: "default:1",
     git_branch: "feat/roi-kpis",
+    is_pinned: false,
   },
   {
     id: 2,
@@ -200,6 +221,7 @@ const FALLBACK_TASKS: TaskRecord[] = [
     tmux_session: "default",
     tmux_window: "default:3",
     git_branch: null,
+    is_pinned: false,
   },
   {
     id: 3,
@@ -226,6 +248,7 @@ const FALLBACK_TASKS: TaskRecord[] = [
     tmux_session: "corban",
     tmux_window: "corban:1",
     git_branch: "fix/sync-dates",
+    is_pinned: false,
   },
   {
     id: 4,
@@ -256,6 +279,7 @@ const FALLBACK_TASKS: TaskRecord[] = [
     tmux_session: "default",
     tmux_window: "default:2",
     git_branch: "feat/lead-time",
+    is_pinned: false,
   },
   {
     id: 5,
@@ -282,6 +306,7 @@ const FALLBACK_TASKS: TaskRecord[] = [
     tmux_session: null,
     tmux_window: null,
     git_branch: null,
+    is_pinned: false,
   },
   {
     id: 6,
@@ -308,6 +333,7 @@ const FALLBACK_TASKS: TaskRecord[] = [
     tmux_session: null,
     tmux_window: null,
     git_branch: null,
+    is_pinned: false,
   },
 ];
 
@@ -394,6 +420,7 @@ const normalizeTask = (row: QueryResultRow): TaskRecord => {
     tmux_session: row.tmux_session ? String(row.tmux_session) : null,
     tmux_window: row.tmux_window ? String(row.tmux_window) : null,
     git_branch: row.git_branch ? String(row.git_branch) : null,
+    is_pinned: Boolean(row.is_pinned),
   };
 };
 
@@ -467,6 +494,7 @@ class MockStore implements DataStore {
       tmux_session: input.tmux_session ?? null,
       tmux_window: input.tmux_window ?? null,
       git_branch: input.git_branch ?? null,
+      is_pinned: input.is_pinned ?? false,
     };
 
     this.tasks.push(next);
@@ -548,10 +576,14 @@ class MockStore implements DataStore {
 class PostgresStore implements DataStore {
   readonly mode = "postgres" as const;
   private readonly pool: Pool;
+  private readonly supportsTaskPinning: boolean;
+  private readonly taskSelect: string;
   private connectionError: string | undefined;
 
-  constructor(pool: Pool) {
+  constructor(pool: Pool, supportsTaskPinning: boolean) {
     this.pool = pool;
+    this.supportsTaskPinning = supportsTaskPinning;
+    this.taskSelect = buildTaskSelect(supportsTaskPinning);
   }
 
   async health(): Promise<StoreHealth> {
@@ -592,13 +624,13 @@ class PostgresStore implements DataStore {
     }
 
     const whereSql = where.length > 0 ? ` where ${where.join(" and ")}` : "";
-    const query = `select ${DB_TASK_SELECT} from tasks${whereSql} order by updated_at desc, id desc`;
+    const query = `select ${this.taskSelect} from tasks${whereSql} order by updated_at desc, id desc`;
     const result = await this.pool.query(query, values);
     return result.rows.map((row) => normalizeTask(row));
   }
 
   async getTask(id: number): Promise<TaskRecord | null> {
-    const result = await this.pool.query(`select ${DB_TASK_SELECT} from tasks where id = $1`, [id]);
+    const result = await this.pool.query(`select ${this.taskSelect} from tasks where id = $1`, [id]);
     if (!result.rows[0]) {
       return null;
     }
@@ -611,7 +643,7 @@ class PostgresStore implements DataStore {
         update tasks
         set archived_at = ${archived ? "now()" : "null"}, updated_at = now()
         where id = $1
-        returning ${DB_TASK_SELECT}
+        returning ${this.taskSelect}
       `,
       [id],
     );
@@ -631,10 +663,11 @@ class PostgresStore implements DataStore {
   async createTask(input: TaskCreateInput): Promise<TaskRecord> {
     const status = uiStatusToDbStatus(String(input.status ?? "backlog"));
     const priority = uiPriorityToDbPriority(input.priority ?? "medium");
-    const project = DB_PROJECT_VALUES.has(input.project_key) ? input.project_key : "other";
+    const normalizedProject = input.project_key.trim().toLowerCase();
+    const project = DB_PROJECT_VALUES.has(normalizedProject) ? normalizedProject : "other";
     const assignedTo = input.assignee_name ?? input.assignee_key ?? null;
 
-    const values = [
+    const values: unknown[] = [
       project,
       input.title,
       input.description ?? null,
@@ -651,41 +684,51 @@ class PostgresStore implements DataStore {
       input.git_branch ?? null,
     ];
 
+    const columns = [
+      "project",
+      "title",
+      "description",
+      "priority",
+      "status",
+      "due_date",
+      "assigned_to",
+      "plan_path",
+      "test_results_path",
+      "commits",
+      "pr_info",
+      "tmux_session",
+      "tmux_window",
+      "git_branch",
+    ];
+
+    const placeholders = [
+      "$1::task_project",
+      "$2",
+      "$3",
+      "$4",
+      "$5::task_status",
+      "$6",
+      "$7",
+      "$8",
+      "$9",
+      "$10::jsonb",
+      "$11::jsonb",
+      "$12",
+      "$13",
+      "$14",
+    ];
+
+    if (this.supportsTaskPinning) {
+      values.push(input.is_pinned ?? false);
+      columns.push("is_pinned");
+      placeholders.push(`$${values.length}`);
+    }
+
     const result = await this.pool.query(
       `
-        insert into tasks (
-          project,
-          title,
-          description,
-          priority,
-          status,
-          due_date,
-          assigned_to,
-          plan_path,
-          test_results_path,
-          commits,
-          pr_info,
-          tmux_session,
-          tmux_window,
-          git_branch
-        )
-        values (
-          $1::task_project,
-          $2,
-          $3,
-          $4,
-          $5::task_status,
-          $6,
-          $7,
-          $8,
-          $9,
-          $10::jsonb,
-          $11::jsonb,
-          $12,
-          $13,
-          $14
-        )
-        returning ${DB_TASK_SELECT}
+        insert into tasks (${columns.join(", ")})
+        values (${placeholders.join(", ")})
+        returning ${this.taskSelect}
       `,
       values,
     );
@@ -701,20 +744,63 @@ class PostgresStore implements DataStore {
 
     const values: unknown[] = [];
     const assignments: string[] = [];
+    const hasAssigneeName = Object.prototype.hasOwnProperty.call(patch, "assignee_name");
+    const hasAssigneeKey = Object.prototype.hasOwnProperty.call(patch, "assignee_key");
 
     for (const [key, value] of entries) {
+      if (key === "is_pinned" && !this.supportsTaskPinning) {
+        continue;
+      }
+      if (key === "assignee_name" || key === "assignee_key") {
+        continue;
+      }
       if (key === "commits") {
         values.push(JSON.stringify(value));
-        assignments.push(`${key} = $${values.length}::jsonb`);
+        assignments.push(`commits = $${values.length}::jsonb`);
         continue;
       }
       if (key === "pr_info") {
         values.push(value === null ? null : JSON.stringify(value));
-        assignments.push(`${key} = $${values.length}::jsonb`);
+        assignments.push(`pr_info = $${values.length}::jsonb`);
+        continue;
+      }
+      if (key === "status") {
+        values.push(uiStatusToDbStatus(String(value)));
+        assignments.push(`status = $${values.length}::task_status`);
+        continue;
+      }
+      if (key === "priority") {
+        values.push(uiPriorityToDbPriority(value));
+        assignments.push(`priority = $${values.length}`);
+        continue;
+      }
+      if (key === "project_key") {
+        if (value === null) {
+          values.push(null);
+        } else {
+          const normalizedProject = String(value).toLowerCase();
+          values.push(DB_PROJECT_VALUES.has(normalizedProject) ? normalizedProject : "other");
+        }
+        assignments.push(`project = $${values.length}::task_project`);
         continue;
       }
       values.push(value);
       assignments.push(`${key} = $${values.length}`);
+    }
+
+    if (hasAssigneeName || hasAssigneeKey) {
+      const assignee =
+        patch.assignee_name !== undefined
+          ? patch.assignee_name
+          : patch.assignee_key !== undefined
+            ? patch.assignee_key
+            : null;
+      values.push(assignee ?? null);
+      assignments.push(`assigned_to = $${values.length}`);
+    }
+
+    if (assignments.length === 0) {
+      return this.getTask(id);
     }
 
     values.push(id);
@@ -725,7 +811,7 @@ class PostgresStore implements DataStore {
         update tasks
         set ${assignments.join(", ")}, updated_at = now()
         where id = $${idIndex}
-        returning ${DB_TASK_SELECT}
+        returning ${this.taskSelect}
       `,
       values,
     );
@@ -814,14 +900,19 @@ export const createDataStore = async (): Promise<DataStore> => {
     max: 8,
   });
 
-  const pgStore = new PostgresStore(pool);
-  const health = await pgStore.health();
+  const healthStore = new PostgresStore(pool, true);
+  const health = await healthStore.health();
 
   if (!health.connected) {
     return new MockStore(FALLBACK_TASKS);
   }
 
-  return pgStore;
+  const supportsTaskPinning = await detectTaskPinningColumn(pool);
+  if (!supportsTaskPinning) {
+    console.warn("[db] tasks.is_pinned column missing; run `bun run migrate` to enable task pinning.");
+  }
+
+  return new PostgresStore(pool, supportsTaskPinning);
 };
 
 export type { DataStore, MessageFilters, MeetingFilters, StoreHealth, TaskFilters };

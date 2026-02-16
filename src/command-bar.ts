@@ -11,6 +11,12 @@ export const renderCommandBar = (container: HTMLElement, options: CommandBarOpti
   const selected = options.selectedTask;
   const target = resolveTaskTarget(selected);
 
+  // Save input state before re-render
+  const prevInput = container.querySelector<HTMLInputElement>(".command-bar .text-input");
+  const savedValue = prevInput?.value ?? "";
+  const hadFocus = prevInput === document.activeElement;
+  const savedSelection = hadFocus ? [prevInput!.selectionStart, prevInput!.selectionEnd] : null;
+
   const bar = document.createElement("div");
   bar.className = `command-bar${selected ? "" : " hidden"}`;
 
@@ -30,6 +36,7 @@ export const renderCommandBar = (container: HTMLElement, options: CommandBarOpti
   const input = document.createElement("input");
   input.className = "text-input";
   input.placeholder = "Type a command for this task...";
+  input.value = savedValue;
 
   const button = document.createElement("button");
   button.className = "button";
@@ -71,4 +78,10 @@ export const renderCommandBar = (container: HTMLElement, options: CommandBarOpti
 
   bar.append(label, targetChip, input, button);
   container.replaceChildren(bar);
+
+  // Restore focus + cursor position
+  if (hadFocus && savedSelection) {
+    input.focus();
+    input.setSelectionRange(savedSelection[0], savedSelection[1]);
+  }
 };

@@ -4,8 +4,13 @@ import { renderActivityFlow } from "./activity-flow";
 import { renderCommandBar } from "./command-bar";
 import { renderDevChat } from "./dev-chat";
 import { renderCreateTask, type TaskDraft } from "./create-task";
-import { renderFocusBar } from "./focus-bar";
-import { renderKanban } from "./kanban";
+import { renderPinnedBar } from "./focus-bar";
+import {
+  renderKanban,
+  type BoardDueFilter,
+  type BoardPreset,
+  type BoardSortMode,
+} from "./kanban";
 import { renderTaskDetail } from "./task-detail";
 import { resolveTaskTarget } from "./tmux-target";
 import type {
@@ -72,6 +77,8 @@ type AppState = {
   tmuxSessions: TmuxSessionRecord[];
   tmuxActivity: TmuxActivityRecord[];
   activityLimit: number;
+  activityProjectFilter: string;
+  activityChannelSearch: string;
   loading: boolean;
   creatingTask: boolean;
   createOpen: boolean;
@@ -81,6 +88,13 @@ type AppState = {
   devChatSending: boolean;
   devChatStopping: boolean;
   devChatTarget: string;
+  boardSearch: string;
+  boardProject: string;
+  boardAssignee: string;
+  boardDueFilter: BoardDueFilter;
+  boardBlockedOnly: boolean;
+  boardSort: BoardSortMode;
+  boardPreset: BoardPreset;
   theme: ThemeMode;
 };
 
@@ -91,6 +105,8 @@ const state: AppState = {
   tmuxSessions: [],
   tmuxActivity: [],
   activityLimit: 5,
+  activityProjectFilter: "all",
+  activityChannelSearch: "",
   loading: true,
   creatingTask: false,
   createOpen: false,
@@ -108,6 +124,13 @@ const state: AppState = {
   devChatSending: false,
   devChatStopping: false,
   devChatTarget: "general:dev-chat",
+  boardSearch: "",
+  boardProject: "all",
+  boardAssignee: "all",
+  boardDueFilter: "all",
+  boardBlockedOnly: false,
+  boardSort: "manual",
+  boardPreset: "all",
   theme: getInitialTheme(),
 };
 
@@ -142,6 +165,49 @@ const PROJECT_SESSION_MAP: Record<string, string> = {
   urbit: "urbit",
 };
 
+const applyBoardPreset = (preset: Exclude<BoardPreset, "custom">): void => {
+  state.boardPreset = preset;
+
+  if (preset === "all") {
+    state.boardSearch = "";
+    state.boardProject = "all";
+    state.boardAssignee = "all";
+    state.boardDueFilter = "all";
+    state.boardBlockedOnly = false;
+    return;
+  }
+
+  if (preset === "overdue") {
+    state.boardSearch = "";
+    state.boardProject = "all";
+    state.boardAssignee = "all";
+    state.boardDueFilter = "overdue";
+    state.boardBlockedOnly = false;
+    return;
+  }
+
+  if (preset === "blocked") {
+    state.boardSearch = "";
+    state.boardProject = "all";
+    state.boardAssignee = "all";
+    state.boardDueFilter = "all";
+    state.boardBlockedOnly = true;
+    return;
+  }
+
+  state.boardSearch = "";
+  state.boardProject = "all";
+  state.boardAssignee = "all";
+  state.boardDueFilter = "this_week";
+  state.boardBlockedOnly = false;
+};
+
+const markBoardPresetCustom = (): void => {
+  if (state.boardPreset !== "custom") {
+    state.boardPreset = "custom";
+  }
+};
+
 const getTaskById = (taskId: number | null): TaskRecord | null => {
   if (!taskId) {
     return null;
@@ -173,13 +239,45 @@ const toast = (message: string, kind?: "error"): void => {
 };
 
 const renderActivityPanel = (): void => {
+  const channelProjectMap: Record<string, string> = {};
+  const sessionProjectMap: Record<string, string> = {};
+
+  for (const [project, session] of Object.entries(PROJECT_SESSION_MAP)) {
+    sessionProjectMap[session] = project;
+  }
+
+  for (const task of state.tasks) {
+    const windowTarget = task.tmux_window?.trim();
+    if (windowTarget && !channelProjectMap[windowTarget]) {
+      channelProjectMap[windowTarget] = task.project_key;
+    }
+
+    const session = task.tmux_session?.trim();
+    if (!session || sessionProjectMap[session]) {
+      continue;
+    }
+    sessionProjectMap[session] = task.project_key;
+  }
+
   renderActivityFlow(activityRoot, {
     activities: state.tmuxActivity,
     limit: state.activityLimit,
+    projectFilter: state.activityProjectFilter,
+    channelSearch: state.activityChannelSearch,
+    channelProjectMap,
+    sessionProjectMap,
     onLimitChange: (limit) => {
       state.activityLimit = limit;
       renderActivityPanel();
       void loadTmuxActivity();
+    },
+    onProjectFilterChange: (project) => {
+      state.activityProjectFilter = project;
+      renderActivityPanel();
+    },
+    onChannelSearchChange: (query) => {
+      state.activityChannelSearch = query;
+      renderActivityPanel();
     },
   });
 };
@@ -263,12 +361,15 @@ const render = (): void => {
     },
   });
 
-  renderFocusBar(focusRoot, {
+  renderPinnedBar(focusRoot, {
     tasks: state.tasks,
     onOpenTask: (taskId) => {
       state.selectedTaskId = taskId;
       state.modalTaskId = taskId;
       render();
+    },
+    onTogglePin: async (taskId, pinned) => {
+      await toggleTaskPin(taskId, pinned);
     },
   });
 
@@ -279,6 +380,47 @@ const render = (): void => {
   renderKanban(kanbanRoot, {
     tasks: state.tasks,
     selectedTaskId: state.selectedTaskId,
+    searchQuery: state.boardSearch,
+    projectFilter: state.boardProject,
+    assigneeFilter: state.boardAssignee,
+    dueFilter: state.boardDueFilter,
+    blockedOnly: state.boardBlockedOnly,
+    sortMode: state.boardSort,
+    activePreset: state.boardPreset,
+    onSearchChange: (value) => {
+      state.boardSearch = value;
+      markBoardPresetCustom();
+      render();
+    },
+    onProjectFilterChange: (value) => {
+      state.boardProject = value;
+      markBoardPresetCustom();
+      render();
+    },
+    onAssigneeFilterChange: (value) => {
+      state.boardAssignee = value;
+      markBoardPresetCustom();
+      render();
+    },
+    onDueFilterChange: (value) => {
+      state.boardDueFilter = value;
+      markBoardPresetCustom();
+      render();
+    },
+    onBlockedOnlyChange: (blocked) => {
+      state.boardBlockedOnly = blocked;
+      markBoardPresetCustom();
+      render();
+    },
+    onSortModeChange: (value) => {
+      state.boardSort = value;
+      markBoardPresetCustom();
+      render();
+    },
+    onApplyPreset: (preset) => {
+      applyBoardPreset(preset);
+      render();
+    },
     onSelectTask: (taskId) => {
       state.selectedTaskId = taskId;
       render();
@@ -289,6 +431,9 @@ const render = (): void => {
     },
     onMoveTask: async (taskId, status) => {
       await moveTaskStatus(taskId, status);
+    },
+    onTogglePin: async (taskId, pinned) => {
+      await toggleTaskPin(taskId, pinned);
     },
   });
 
@@ -399,6 +544,27 @@ const moveTaskStatus = async (taskId: number, status: TaskStatus): Promise<void>
       mergeTask(patched);
     }
 
+    render();
+  } catch (error) {
+    state.tasks = snapshot;
+    render();
+    toast(error instanceof Error ? error.message : String(error), "error");
+  }
+};
+
+const toggleTaskPin = async (taskId: number, pinned: boolean): Promise<void> => {
+  const existing = getTaskById(taskId);
+  if (!existing || existing.is_pinned === pinned) {
+    return;
+  }
+
+  const snapshot = [...state.tasks];
+  state.tasks = state.tasks.map((task) => (task.id === taskId ? { ...task, is_pinned: pinned } : task));
+  render();
+
+  try {
+    const patched = await api.patchTask(taskId, { is_pinned: pinned });
+    mergeTask(patched);
     render();
   } catch (error) {
     state.tasks = snapshot;

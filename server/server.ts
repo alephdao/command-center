@@ -482,6 +482,10 @@ const parseTaskPatch = (payload: unknown): TaskPatchInput => {
   assignString("assignee_name");
   assignString("project_key");
 
+  if (typeof raw.is_pinned === "boolean") {
+    patch.is_pinned = raw.is_pinned;
+  }
+
   if (typeof raw.status === "string" && STATUS_SET.has(raw.status)) {
     patch.status = raw.status as TaskRecord["status"];
   }
@@ -1011,6 +1015,127 @@ const main = async (): Promise<void> => {
       target: created.target,
       bootstrapped,
     });
+  });
+
+  // --- Dev Chat endpoints ---
+
+  const devChatTarget = (): string =>
+    `${config.devChat.session}:${config.devChat.window}`;
+
+  const ensureDevChatWindow = async (): Promise<string> => {
+    const session = config.devChat.session;
+    const windowName = config.devChat.window;
+    const target = devChatTarget();
+
+    // Check if window already exists
+    const check = await runTmux(["has-session", "-t", target]);
+    if (check.code === 0) {
+      // Session exists — check if the specific window exists
+      const winCheck = await runTmux([
+        "list-windows",
+        "-t",
+        session,
+        "-F",
+        "#{window_name}",
+      ]);
+      if (winCheck.code === 0 && winCheck.stdout.split("\n").some((l) => l.trim() === windowName)) {
+        return target;
+      }
+    }
+
+    // Ensure session exists
+    await ensureTmuxSession(session);
+
+    // Check windows again after session ensure
+    const winList = await runTmux([
+      "list-windows",
+      "-t",
+      session,
+      "-F",
+      "#{window_name}",
+    ]);
+    if (winList.code === 0 && winList.stdout.split("\n").some((l) => l.trim() === windowName)) {
+      return target;
+    }
+
+    // Create the window
+    const createArgs = [
+      "new-window",
+      "-t",
+      session,
+      "-n",
+      windowName,
+    ];
+    if (config.devChat.repoPath) {
+      createArgs.push("-c", config.devChat.repoPath);
+    }
+    const created = await runTmux(createArgs);
+    if (created.code !== 0) {
+      throw new Error(`Failed to create dev-chat window: ${created.stderr.trim()}`);
+    }
+
+    return target;
+  };
+
+  app.post("/api/dev-chat/send", async (req, res) => {
+    const { message } = req.body as { message?: unknown };
+
+    if (typeof message !== "string" || !message.trim()) {
+      res.status(400).json({ error: "message is required" });
+      return;
+    }
+
+    try {
+      const target = await ensureDevChatWindow();
+
+      await ensureAgentInTarget(target, null);
+
+      const preSendCommand = await getPaneCurrentCommand(target);
+      const submitAsAgent = isAgentCommand(preSendCommand);
+      const result = await sendToTarget(target, message.trim(), submitAsAgent);
+
+      if (result.code !== 0) {
+        res.status(400).json({
+          error: result.stderr.trim() || "Failed to send to dev-chat",
+          code: result.code,
+        });
+        return;
+      }
+
+      res.json({ ok: true, target });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  app.post("/api/dev-chat/stop", async (_req, res) => {
+    try {
+      const target = await ensureDevChatWindow();
+      const interrupt = await runTmux(["send-keys", "-t", target, "C-c"]);
+      if (interrupt.code !== 0) {
+        res.status(400).json({
+          error: interrupt.stderr.trim() || "Failed to stop dev-chat command",
+          code: interrupt.code,
+        });
+        return;
+      }
+
+      res.json({ ok: true, target });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  app.get("/api/dev-chat/output", async (req, res) => {
+    const lines = parseLimit(req.query.lines) ?? 50;
+
+    try {
+      const target = devChatTarget();
+      const output = await capturePaneText(target, lines);
+      res.json({ output, target });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+    }
   });
 
   app.listen(config.server.port, () => {
