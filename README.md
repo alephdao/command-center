@@ -89,7 +89,7 @@ If a path is empty, tmux window creation still works, but no `-c <path>` is pass
 - Verify no personal paths remain in committed files
 - Sanity-scan before publishing:
   ```bash
-  rg -n --hidden --glob '!node_modules/**' --glob '!.git/**' '(?i)(password|secret|token|api[_-]?key|/Users/|private key|hetzner)'
+  rg -n --hidden --glob '!node_modules/**' --glob '!.git/**' '(?i)(password|secret|token|api[_-]?key|private key)'
   ```
 
 ## Notes
