@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg: #0d1117;
   --panel: #161b22;
   --panel-soft: #0f141b;
@@ -14,6 +15,119 @@
   --blocked: #f85149;
   --done: #8b949e;
   --backlog: #484f58;
+  --focus-header: #f0883e;
+  --text-strong: #c9d1d9;
+  --activity-target-hover: #79c0ff;
+  --activity-target: #58a6ff;
+  --activity-output-bg: #0a0f16;
+  --dev-chat-header-hover: #141a23;
+  --kanban-col-bg: #121821;
+  --col-count-bg: #27313c;
+  --card-hover-border: #4f5864;
+  --card-selected-border: #f0883e;
+  --tag-session-bg: #1f2d1f;
+  --tag-session-text: #56d364;
+  --tag-branch-bg: #0d2347;
+  --tag-branch-text: #79c0ff;
+  --tag-plan-bg: #1f2236;
+  --tag-plan-text: #b7bfff;
+  --tag-tests-bg: #2a1f00;
+  --tag-tests-text: #d29922;
+  --tag-commits-bg: #1a2b1a;
+  --tag-commits-text: #3fb950;
+  --tag-pr-bg: #2a1538;
+  --tag-pr-text: #d2a8ff;
+  --tag-overdue-bg: #3d1a1a;
+  --tag-overdue-text: #f85149;
+  --tag-due-today-bg: #33230f;
+  --tag-due-today-text: #ffb347;
+  --target-chip-bg: #1f2d1f;
+  --target-chip-text: #56d364;
+  --target-chip-warning-bg: #2a1f00;
+  --target-chip-warning-text: #d29922;
+  --focus-ring: #f0883e;
+  --button-primary-bg: #238636;
+  --button-primary-hover: #2ea043;
+  --button-secondary-bg: #21262d;
+  --button-secondary-text: #c9d1d9;
+  --button-secondary-hover: #2a313a;
+  --button-danger-bg: #b62324;
+  --button-danger-hover: #d03535;
+  --modal-overlay: rgba(1, 4, 9, 0.74);
+  --modal-panel-bg: #111820;
+  --save-dirty: #f4b74a;
+  --save-saving: #8ec5ff;
+  --context-card-bg: #0f151d;
+  --toast-bg: #161b22;
+  --toast-text: #c9d1d9;
+  --toast-error-border: #4c1e1e;
+  --toast-error-text: #ffaba8;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f3f5f7;
+  --panel: #ffffff;
+  --panel-soft: #f6f8fa;
+  --border: #d0d7de;
+  --border-soft: #e5e9ef;
+  --text: #1f2328;
+  --muted: #57606a;
+  --subtle: #6e7781;
+  --accent: #0969da;
+  --todo: #9a6700;
+  --progress: #1a7f37;
+  --review: #8250df;
+  --blocked: #cf222e;
+  --done: #57606a;
+  --backlog: #8c959f;
+  --focus-header: #bc4c00;
+  --text-strong: #24292f;
+  --activity-target-hover: #005cc5;
+  --activity-target: #0969da;
+  --activity-output-bg: #edf2f8;
+  --dev-chat-header-hover: #edf2f8;
+  --kanban-col-bg: #f9fbfd;
+  --col-count-bg: #e6ecf2;
+  --card-hover-border: #b4bdc7;
+  --card-selected-border: #bc4c00;
+  --tag-session-bg: #dff5e5;
+  --tag-session-text: #1a7f37;
+  --tag-branch-bg: #ddeeff;
+  --tag-branch-text: #0969da;
+  --tag-plan-bg: #ede7ff;
+  --tag-plan-text: #6f42c1;
+  --tag-tests-bg: #fff2cf;
+  --tag-tests-text: #9a6700;
+  --tag-commits-bg: #def7e5;
+  --tag-commits-text: #1a7f37;
+  --tag-pr-bg: #f2e5ff;
+  --tag-pr-text: #8250df;
+  --tag-overdue-bg: #ffe7e7;
+  --tag-overdue-text: #cf222e;
+  --tag-due-today-bg: #fff1de;
+  --tag-due-today-text: #9a6700;
+  --target-chip-bg: #dff5e5;
+  --target-chip-text: #1a7f37;
+  --target-chip-warning-bg: #fff2cf;
+  --target-chip-warning-text: #9a6700;
+  --focus-ring: #bc4c00;
+  --button-primary-bg: #1a7f37;
+  --button-primary-hover: #22863a;
+  --button-secondary-bg: #f3f4f6;
+  --button-secondary-text: #24292f;
+  --button-secondary-hover: #e6eaef;
+  --button-danger-bg: #cf222e;
+  --button-danger-hover: #a40e26;
+  --modal-overlay: rgba(15, 23, 42, 0.35);
+  --modal-panel-bg: #ffffff;
+  --save-dirty: #9a6700;
+  --save-saving: #0969da;
+  --context-card-bg: #f8fafc;
+  --toast-bg: #ffffff;
+  --toast-text: #24292f;
+  --toast-error-border: #f2b8bc;
+  --toast-error-text: #9a1119;
 }
 
 * {
@@ -36,6 +150,15 @@ body {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.dashboard-topbar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.theme-toggle {
+  min-width: 110px;
 }
 
 .panel {
@@ -68,7 +191,7 @@ body {
 }
 
 .focus-header {
-  color: #f0883e;
+  color: var(--focus-header);
 }
 
 .focus-grid {
@@ -152,7 +275,7 @@ body {
 }
 
 .focus-title {
-  color: #c9d1d9;
+  color: var(--text-strong);
   font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -207,16 +330,16 @@ body {
 }
 
 .activity-head:hover .activity-target {
-  color: #79c0ff;
+  color: var(--activity-target-hover);
 }
 
 .activity-target {
-  color: #58a6ff;
+  color: var(--activity-target);
   font-size: 11px;
 }
 
 .activity-command {
-  color: #c9d1d9;
+  color: var(--text-strong);
   font-size: 11px;
 }
 
@@ -238,8 +361,8 @@ body {
   padding: 8px;
   border-radius: 6px;
   border: 1px solid var(--border-soft);
-  background: #0a0f16;
-  color: #c9d1d9;
+  background: var(--activity-output-bg);
+  color: var(--text-strong);
   font-size: 11px;
   line-height: 1.5;
   max-height: 220px;
@@ -248,6 +371,38 @@ body {
 
 .activity-output.hidden {
   display: none;
+}
+
+.dev-chat-header {
+  cursor: pointer;
+  user-select: none;
+}
+
+.dev-chat-header:hover {
+  background: var(--dev-chat-header-hover);
+}
+
+.dev-chat-log {
+  margin: 0;
+  padding: 10px;
+  background: var(--activity-output-bg);
+  color: var(--text-strong);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 300px;
+  overflow-y: auto;
+  border-top: none;
+}
+
+.dev-chat-input {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 8px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border-soft);
+  background: var(--panel-soft);
 }
 
 .kanban {
@@ -259,7 +414,7 @@ body {
 .kanban-col {
   border-right: 1px solid var(--border);
   min-height: 360px;
-  background: #121821;
+  background: var(--kanban-col-bg);
 }
 
 .kanban-col:last-child {
@@ -280,7 +435,7 @@ body {
 }
 
 .col-count {
-  background: #27313c;
+  background: var(--col-count-bg);
   border-radius: 9px;
   font-size: 10px;
   line-height: 15px;
@@ -325,11 +480,11 @@ body {
 }
 
 .card:hover {
-  border-color: #4f5864;
+  border-color: var(--card-hover-border);
 }
 
 .card.selected {
-  border-color: #f0883e;
+  border-color: var(--card-selected-border);
 }
 
 .card.dragging {
@@ -358,43 +513,43 @@ body {
 }
 
 .tag-session {
-  background: #1f2d1f;
-  color: #56d364;
+  background: var(--tag-session-bg);
+  color: var(--tag-session-text);
 }
 
 .tag-branch {
-  background: #0d2347;
-  color: #79c0ff;
+  background: var(--tag-branch-bg);
+  color: var(--tag-branch-text);
 }
 
 .tag-plan {
-  background: #1f2236;
-  color: #b7bfff;
+  background: var(--tag-plan-bg);
+  color: var(--tag-plan-text);
 }
 
 .tag-tests {
-  background: #2a1f00;
-  color: #d29922;
+  background: var(--tag-tests-bg);
+  color: var(--tag-tests-text);
 }
 
 .tag-commits {
-  background: #1a2b1a;
-  color: #3fb950;
+  background: var(--tag-commits-bg);
+  color: var(--tag-commits-text);
 }
 
 .tag-pr {
-  background: #2a1538;
-  color: #d2a8ff;
+  background: var(--tag-pr-bg);
+  color: var(--tag-pr-text);
 }
 
 .tag-overdue {
-  background: #3d1a1a;
-  color: #f85149;
+  background: var(--tag-overdue-bg);
+  color: var(--tag-overdue-text);
 }
 
 .tag-due-today {
-  background: #33230f;
-  color: #ffb347;
+  background: var(--tag-due-today-bg);
+  color: var(--tag-due-today-text);
 }
 
 .card-subtle {
@@ -433,15 +588,15 @@ body {
 .target-chip {
   border-radius: 4px;
   padding: 4px 8px;
-  background: #1f2d1f;
-  color: #56d364;
+  background: var(--target-chip-bg);
+  color: var(--target-chip-text);
   font-size: 11px;
   white-space: nowrap;
 }
 
 .target-chip.no-target {
-  background: #2a1f00;
-  color: #d29922;
+  background: var(--target-chip-warning-bg);
+  color: var(--target-chip-warning-text);
 }
 
 .text-input,
@@ -467,12 +622,12 @@ body {
 .select-input:focus,
 .date-input:focus {
   outline: none;
-  border-color: #f0883e;
+  border-color: var(--focus-ring);
 }
 
 .button {
   border: 1px solid transparent;
-  background: #238636;
+  background: var(--button-primary-bg);
   color: white;
   font: inherit;
   font-size: 12px;
@@ -482,25 +637,25 @@ body {
 }
 
 .button:hover {
-  background: #2ea043;
+  background: var(--button-primary-hover);
 }
 
 .button.secondary {
-  background: #21262d;
+  background: var(--button-secondary-bg);
   border-color: var(--border);
-  color: #c9d1d9;
+  color: var(--button-secondary-text);
 }
 
 .button.secondary:hover {
-  background: #2a313a;
+  background: var(--button-secondary-hover);
 }
 
 .button.danger {
-  background: #b62324;
+  background: var(--button-danger-bg);
 }
 
 .button.danger:hover {
-  background: #d03535;
+  background: var(--button-danger-hover);
 }
 
 .button.tiny {
@@ -527,7 +682,7 @@ body {
 .modal {
   position: fixed;
   inset: 0;
-  background: rgba(1, 4, 9, 0.74);
+  background: var(--modal-overlay);
   display: none;
   align-items: center;
   justify-content: center;
@@ -542,7 +697,7 @@ body {
   width: min(1040px, calc(100vw - 40px));
   max-height: calc(100vh - 40px);
   overflow: auto;
-  background: #111820;
+  background: var(--modal-panel-bg);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 14px;
@@ -554,6 +709,27 @@ body {
   align-items: center;
   gap: 8px;
   margin-bottom: 10px;
+}
+
+.modal-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.save-state {
+  color: var(--subtle);
+  text-transform: uppercase;
+  font-size: 10px;
+  letter-spacing: 0.05em;
+}
+
+.save-state.dirty {
+  color: var(--save-dirty);
+}
+
+.save-state.saving {
+  color: var(--save-saving);
 }
 
 .modal-close {
@@ -629,7 +805,7 @@ body {
   border: 1px solid var(--border-soft);
   background: var(--panel-soft);
   font-size: 11px;
-  color: #c9d1d9;
+  color: var(--text-strong);
 }
 
 .context-grid {
@@ -642,7 +818,7 @@ body {
   border: 1px solid var(--border-soft);
   border-radius: 6px;
   padding: 8px;
-  background: #0f151d;
+  background: var(--context-card-bg);
   font-size: 11px;
   display: flex;
   flex-direction: column;
@@ -677,9 +853,9 @@ body {
 }
 
 .toast {
-  background: #161b22;
+  background: var(--toast-bg);
   border: 1px solid var(--border);
-  color: #c9d1d9;
+  color: var(--toast-text);
   padding: 8px 10px;
   border-radius: 6px;
   min-width: 250px;
@@ -687,8 +863,8 @@ body {
 }
 
 .toast.error {
-  border-color: #4c1e1e;
-  color: #ffaba8;
+  border-color: var(--toast-error-border);
+  color: var(--toast-error-text);
 }
 
 @media (max-width: 1100px) {

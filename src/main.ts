@@ -2,6 +2,7 @@ import "./style.css";
 import { api } from "./api";
 import { renderActivityFlow } from "./activity-flow";
 import { renderCommandBar } from "./command-bar";
+import { renderDevChat } from "./dev-chat";
 import { renderCreateTask, type TaskDraft } from "./create-task";
 import { renderFocusBar } from "./focus-bar";
 import { renderKanban } from "./kanban";
@@ -15,6 +16,23 @@ import type {
   TmuxSessionRecord,
 } from "./types";
 
+type ThemeMode = "dark" | "light";
+
+const THEME_STORAGE_KEY = "command-center-theme";
+
+const getInitialTheme = (): ThemeMode => {
+  try {
+    const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (stored === "dark" || stored === "light") {
+      return stored;
+    }
+  } catch {
+    // localStorage can be blocked in strict browser modes
+  }
+
+  return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+};
+
 const app = document.querySelector<HTMLDivElement>("#app");
 const modalRoot = document.querySelector<HTMLDivElement>("#modal-root");
 const toastRoot = document.querySelector<HTMLDivElement>("#toast-root");
@@ -25,9 +43,13 @@ if (!app || !modalRoot || !toastRoot) {
 
 app.innerHTML = `
   <main class="dashboard">
+    <div class="dashboard-topbar">
+      <button id="theme-toggle" class="button secondary tiny theme-toggle" type="button"></button>
+    </div>
     <div id="create-root"></div>
     <div id="focus-root"></div>
     <div id="activity-root"></div>
+    <div id="dev-chat-root"></div>
     <div id="kanban-root"></div>
   </main>
 `;
@@ -35,9 +57,11 @@ app.innerHTML = `
 const createRoot = app.querySelector<HTMLDivElement>("#create-root");
 const focusRoot = app.querySelector<HTMLDivElement>("#focus-root");
 const activityRoot = app.querySelector<HTMLDivElement>("#activity-root");
+const devChatRoot = app.querySelector<HTMLDivElement>("#dev-chat-root");
 const kanbanRoot = app.querySelector<HTMLDivElement>("#kanban-root");
+const themeToggleButton = app.querySelector<HTMLButtonElement>("#theme-toggle");
 
-if (!createRoot || !focusRoot || !activityRoot || !kanbanRoot) {
+if (!createRoot || !focusRoot || !activityRoot || !devChatRoot || !kanbanRoot || !themeToggleButton) {
   throw new Error("Unable to initialize app layout");
 }
 
@@ -52,6 +76,12 @@ type AppState = {
   creatingTask: boolean;
   createOpen: boolean;
   createDraft: TaskDraft;
+  devChatOutput: string;
+  devChatExpanded: boolean;
+  devChatSending: boolean;
+  devChatStopping: boolean;
+  devChatTarget: string;
+  theme: ThemeMode;
 };
 
 const state: AppState = {
@@ -73,7 +103,38 @@ const state: AppState = {
     description: "",
     tmux_session: "",
   },
+  devChatOutput: "",
+  devChatExpanded: false,
+  devChatSending: false,
+  devChatStopping: false,
+  devChatTarget: "general:dev-chat",
+  theme: getInitialTheme(),
 };
+
+let devChatLoadSeq = 0;
+
+const applyTheme = (theme: ThemeMode): void => {
+  document.documentElement.dataset.theme = theme;
+  const next = theme === "dark" ? "light" : "dark";
+  themeToggleButton.textContent = `${next} mode`;
+  themeToggleButton.setAttribute("aria-label", `Switch to ${next} mode`);
+};
+
+const persistTheme = (theme: ThemeMode): void => {
+  try {
+    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch {
+    // no-op when storage is unavailable
+  }
+};
+
+themeToggleButton.addEventListener("click", () => {
+  state.theme = state.theme === "dark" ? "light" : "dark";
+  applyTheme(state.theme);
+  persistTheme(state.theme);
+});
+
+applyTheme(state.theme);
 
 const PROJECT_SESSION_MAP: Record<string, string> = {
   klemtek: "default",
@@ -213,6 +274,8 @@ const render = (): void => {
 
   renderActivityPanel();
 
+  renderDevChatPanel();
+
   renderKanban(kanbanRoot, {
     tasks: state.tasks,
     selectedTaskId: state.selectedTaskId,
@@ -345,13 +408,9 @@ const moveTaskStatus = async (taskId: number, status: TaskStatus): Promise<void>
 };
 
 const patchTask = async (taskId: number, patch: TaskPatchInput): Promise<void> => {
-  try {
-    const patched = await api.patchTask(taskId, patch);
-    mergeTask(patched);
-    render();
-  } catch (error) {
-    toast(error instanceof Error ? error.message : String(error), "error");
-  }
+  const patched = await api.patchTask(taskId, patch);
+  mergeTask(patched);
+  render();
 };
 
 const loadTasks = async (): Promise<void> => {
@@ -392,6 +451,92 @@ const loadTmuxActivity = async (): Promise<void> => {
   }
 };
 
+const renderDevChatPanel = (): void => {
+  renderDevChat(devChatRoot, {
+    output: state.devChatOutput,
+    expanded: state.devChatExpanded,
+    sending: state.devChatSending,
+    stopping: state.devChatStopping,
+    target: state.devChatTarget,
+    onToggle: () => {
+      state.devChatExpanded = !state.devChatExpanded;
+      renderDevChatPanel();
+      if (state.devChatExpanded) {
+        void loadDevChatOutput();
+      }
+    },
+    onSend: (message) => {
+      void sendDevChat(message);
+    },
+    onStop: () => {
+      void stopDevChat();
+    },
+  });
+};
+
+const loadDevChatOutput = async (): Promise<void> => {
+  const loadSeq = ++devChatLoadSeq;
+  try {
+    const result = await api.getDevChatOutput(100);
+    if (loadSeq !== devChatLoadSeq) {
+      return;
+    }
+
+    if (result.output === state.devChatOutput && result.target === state.devChatTarget) {
+      return;
+    }
+
+    state.devChatOutput = result.output;
+    state.devChatTarget = result.target;
+    renderDevChatPanel();
+  } catch {
+    // silently ignore poll errors
+  }
+};
+
+const sendDevChat = async (message: string): Promise<void> => {
+  if (state.devChatSending || state.devChatStopping) {
+    return;
+  }
+
+  state.devChatSending = true;
+  renderDevChatPanel();
+
+  try {
+    const result = await api.sendDevChat(message);
+    state.devChatTarget = result.target;
+    toast(`Sent to ${result.target}`);
+  } catch (error) {
+    toast(error instanceof Error ? error.message : String(error), "error");
+  } finally {
+    state.devChatSending = false;
+    renderDevChatPanel();
+    // Fetch output shortly after send
+    setTimeout(() => void loadDevChatOutput(), 1500);
+  }
+};
+
+const stopDevChat = async (): Promise<void> => {
+  if (state.devChatStopping) {
+    return;
+  }
+
+  state.devChatStopping = true;
+  renderDevChatPanel();
+
+  try {
+    const result = await api.stopDevChat();
+    state.devChatTarget = result.target;
+    toast(`Stopped ${result.target}`);
+    setTimeout(() => void loadDevChatOutput(), 250);
+  } catch (error) {
+    toast(error instanceof Error ? error.message : String(error), "error");
+  } finally {
+    state.devChatStopping = false;
+    renderDevChatPanel();
+  }
+};
+
 render();
 void loadTasks();
 void loadTmuxSessions();
@@ -408,3 +553,9 @@ window.setInterval(() => {
 window.setInterval(() => {
   void loadTmuxActivity();
 }, 3_000);
+
+window.setInterval(() => {
+  if (state.devChatExpanded) {
+    void loadDevChatOutput();
+  }
+}, 2_000);
