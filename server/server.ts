@@ -237,6 +237,17 @@ const normalizeOpenTarget = (target: string): string | null => {
   return withoutPane;
 };
 
+const normalizeControlTarget = (target: string): string | null => {
+  const trimmed = target.trim();
+  if (!trimmed) {
+    return null;
+  }
+  if (!/^[a-zA-Z0-9_.:-]+$/.test(trimmed)) {
+    return null;
+  }
+  return trimmed;
+};
+
 const buildOpenTmuxArgs = (target: string): string[] | null => {
   const session = extractSessionFromTarget(target) ?? target;
   if (!session) {
@@ -904,6 +915,36 @@ const main = async (): Promise<void> => {
     }
   });
 
+  app.post("/api/tmux/stop", async (req, res) => {
+    const { target } = req.body as { target?: unknown };
+
+    if (typeof target !== "string" || !target.trim()) {
+      res.status(400).json({ error: "target is required" });
+      return;
+    }
+
+    const normalized = normalizeControlTarget(target);
+    if (!normalized) {
+      res.status(400).json({ error: "Invalid tmux target." });
+      return;
+    }
+
+    try {
+      const interrupt = await runTmux(["send-keys", "-t", normalized, "C-c"]);
+      if (interrupt.code !== 0) {
+        res.status(400).json({
+          error: interrupt.stderr.trim() || `Failed to stop ${normalized}`,
+          code: interrupt.code,
+        });
+        return;
+      }
+
+      res.json({ ok: true, target: normalized });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
   app.post("/api/tmux/send", async (req, res) => {
     const { target, keys, task_id } = req.body as {
       target?: unknown;
@@ -1137,6 +1178,32 @@ const main = async (): Promise<void> => {
   const devChatTarget = (): string =>
     `${config.devChat.session}:${config.devChat.window}`;
 
+  const resolveActivePaneTarget = async (target: string): Promise<string> => {
+    const panes = await runTmux([
+      "list-panes",
+      "-t",
+      target,
+      "-F",
+      "#{pane_active}\t#{session_name}:#{window_index}.#{pane_index}",
+    ]);
+
+    if (panes.code !== 0) {
+      return target;
+    }
+
+    const lines = panes.stdout
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (lines.length === 0) {
+      return target;
+    }
+
+    const active = lines.find((line) => line.startsWith("1\t")) ?? lines[0];
+    const paneTarget = active.split("\t")[1]?.trim();
+    return paneTarget || target;
+  };
+
   const ensureDevChatWindow = async (): Promise<string> => {
     const session = config.devChat.session;
     const windowName = config.devChat.window;
@@ -1154,7 +1221,7 @@ const main = async (): Promise<void> => {
         "#{window_name}",
       ]);
       if (winCheck.code === 0 && winCheck.stdout.split("\n").some((l) => l.trim() === windowName)) {
-        return target;
+        return resolveActivePaneTarget(target);
       }
     }
 
@@ -1170,7 +1237,7 @@ const main = async (): Promise<void> => {
       "#{window_name}",
     ]);
     if (winList.code === 0 && winList.stdout.split("\n").some((l) => l.trim() === windowName)) {
-      return target;
+      return resolveActivePaneTarget(target);
     }
 
     // Create the window
@@ -1189,7 +1256,7 @@ const main = async (): Promise<void> => {
       throw new Error(`Failed to create dev-chat window: ${created.stderr.trim()}`);
     }
 
-    return target;
+    return resolveActivePaneTarget(target);
   };
 
   app.post("/api/dev-chat/send", async (req, res) => {
@@ -1204,10 +1271,7 @@ const main = async (): Promise<void> => {
       const target = await ensureDevChatWindow();
 
       await ensureAgentInTarget(target, null);
-
-      const preSendCommand = await getPaneCurrentCommand(target);
-      const submitAsAgent = isAgentCommand(preSendCommand);
-      const result = await sendToTarget(target, message.trim(), submitAsAgent);
+      const result = await sendToTarget(target, message.trim(), true);
 
       if (result.code !== 0) {
         res.status(400).json({
@@ -1260,7 +1324,7 @@ const main = async (): Promise<void> => {
     const lines = parseLimit(req.query.lines) ?? 50;
 
     try {
-      const target = devChatTarget();
+      const target = await ensureDevChatWindow();
       const output = await capturePaneText(target, lines);
       res.json({ output, target });
     } catch (error) {

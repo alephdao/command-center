@@ -79,6 +79,10 @@ type AppState = {
   activityLimit: number;
   activityProjectFilter: string;
   activityChannelSearch: string;
+  activityExpandedTarget: string | null;
+  activityCommandDrafts: Record<string, string>;
+  activitySending: Record<string, boolean>;
+  activityStopping: Record<string, boolean>;
   loading: boolean;
   creatingTask: boolean;
   createOpen: boolean;
@@ -107,6 +111,10 @@ const state: AppState = {
   activityLimit: 5,
   activityProjectFilter: "all",
   activityChannelSearch: "",
+  activityExpandedTarget: null,
+  activityCommandDrafts: {},
+  activitySending: {},
+  activityStopping: {},
   loading: true,
   creatingTask: false,
   createOpen: false,
@@ -123,7 +131,7 @@ const state: AppState = {
   devChatExpanded: false,
   devChatSending: false,
   devChatStopping: false,
-  devChatTarget: "general:dev-chat",
+  devChatTarget: "command-center:dev-chat",
   boardSearch: "",
   boardProject: "all",
   boardAssignee: "all",
@@ -264,6 +272,10 @@ const renderActivityPanel = (): void => {
     limit: state.activityLimit,
     projectFilter: state.activityProjectFilter,
     channelSearch: state.activityChannelSearch,
+    expandedTarget: state.activityExpandedTarget,
+    commandDraftByTarget: state.activityCommandDrafts,
+    sendingByTarget: state.activitySending,
+    stoppingByTarget: state.activityStopping,
     channelProjectMap,
     sessionProjectMap,
     onLimitChange: (limit) => {
@@ -278,6 +290,19 @@ const renderActivityPanel = (): void => {
     onChannelSearchChange: (query) => {
       state.activityChannelSearch = query;
       renderActivityPanel();
+    },
+    onToggleExpanded: (target) => {
+      state.activityExpandedTarget = state.activityExpandedTarget === target ? null : target;
+      renderActivityPanel();
+    },
+    onCommandDraftChange: (target, value) => {
+      state.activityCommandDrafts[target] = value;
+    },
+    onSendToTarget: async (target, message) => {
+      await sendActivityCommand(target, message);
+    },
+    onStopTarget: async (target) => {
+      await stopActivityTarget(target);
     },
     onOpenTarget: async (target) => {
       try {
@@ -308,6 +333,52 @@ const sendTaskCommand = async (
   }
 
   return { target: response.target };
+};
+
+const sendActivityCommand = async (target: string, message: string): Promise<void> => {
+  if (state.activitySending[target] || state.activityStopping[target]) {
+    return;
+  }
+
+  const trimmed = message.trim();
+  if (!trimmed) {
+    return;
+  }
+
+  state.activitySending[target] = true;
+  renderActivityPanel();
+
+  try {
+    const result = await api.sendTmuxCommand({ target, keys: trimmed });
+    state.activityCommandDrafts[target] = "";
+    toast(`Sent to ${result.target}`);
+    setTimeout(() => void loadTmuxActivity(), 250);
+  } catch (error) {
+    toast(error instanceof Error ? error.message : String(error), "error");
+  } finally {
+    state.activitySending[target] = false;
+    renderActivityPanel();
+  }
+};
+
+const stopActivityTarget = async (target: string): Promise<void> => {
+  if (state.activityStopping[target]) {
+    return;
+  }
+
+  state.activityStopping[target] = true;
+  renderActivityPanel();
+
+  try {
+    const result = await api.stopTmuxTarget(target);
+    toast(`Stopped ${result.target}`);
+    setTimeout(() => void loadTmuxActivity(), 250);
+  } catch (error) {
+    toast(error instanceof Error ? error.message : String(error), "error");
+  } finally {
+    state.activityStopping[target] = false;
+    renderActivityPanel();
+  }
 };
 
 const render = (): void => {
@@ -618,9 +689,16 @@ const loadTmuxSessions = async (): Promise<void> => {
 const loadTmuxActivity = async (): Promise<void> => {
   try {
     state.tmuxActivity = await api.listTmuxActivity(state.activityLimit, 30);
+    if (
+      state.activityExpandedTarget &&
+      !state.tmuxActivity.some((activity) => activity.target === state.activityExpandedTarget)
+    ) {
+      state.activityExpandedTarget = null;
+    }
     renderActivityPanel();
   } catch {
     state.tmuxActivity = [];
+    state.activityExpandedTarget = null;
     renderActivityPanel();
   }
 };

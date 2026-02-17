@@ -5,11 +5,19 @@ type ActivityFlowOptions = {
   limit: number;
   projectFilter: string;
   channelSearch: string;
+  expandedTarget: string | null;
+  commandDraftByTarget: Record<string, string>;
+  sendingByTarget: Record<string, boolean>;
+  stoppingByTarget: Record<string, boolean>;
   channelProjectMap: Record<string, string>;
   sessionProjectMap: Record<string, string>;
   onLimitChange: (limit: number) => void;
   onProjectFilterChange: (project: string) => void;
   onChannelSearchChange: (query: string) => void;
+  onToggleExpanded: (target: string) => void;
+  onCommandDraftChange: (target: string, value: string) => void;
+  onSendToTarget: (target: string, message: string) => void | Promise<void>;
+  onStopTarget: (target: string) => void | Promise<void>;
   onOpenTarget: (target: string) => void | Promise<void>;
 };
 
@@ -141,13 +149,18 @@ export const renderActivityFlow = (container: HTMLElement, options: ActivityFlow
   for (const activity of filteredActivities) {
     const row = document.createElement("div");
     row.className = "activity-item";
+    const expanded = options.expandedTarget === activity.target;
+    const sending = Boolean(options.sendingByTarget[activity.target]);
+    const stopping = Boolean(options.stoppingByTarget[activity.target]);
+    const draft = options.commandDraftByTarget[activity.target] ?? "";
+    const sendDisabled = !draft.trim() || sending || stopping;
 
     row.innerHTML = `
       <div class="activity-top">
-        <button class="activity-head" type="button">
+        <button class="activity-head" type="button" aria-expanded="${expanded}">
           <span class="activity-target">${escapeHtml(activity.target)}</span>
           <span class="activity-command">${escapeHtml(activity.current_command ?? "unknown")}</span>
-          <span class="activity-time">${formatRelative(activity.activity_epoch)}</span>
+          <span class="activity-time">${formatRelative(activity.activity_epoch)} ${expanded ? "▴" : "▾"}</span>
         </button>
         <button
           class="activity-open"
@@ -159,20 +172,72 @@ export const renderActivityFlow = (container: HTMLElement, options: ActivityFlow
         </button>
       </div>
       <div class="activity-preview">${escapeHtml(activity.preview || "(no output)")}</div>
-      <pre class="activity-output hidden">${escapeHtml(activity.output || "(no captured output)")}</pre>
+      <div class="activity-body ${expanded ? "" : "hidden"}">
+        <pre class="activity-output">${escapeHtml(activity.output || "(no captured output)")}</pre>
+        <div class="activity-input">
+          <input
+            class="text-input activity-command-input"
+            type="text"
+            placeholder="Message ${escapeHtml(activity.target)}..."
+            value="${escapeHtml(draft)}"
+          />
+          <button class="button send" type="button" ${sendDisabled ? "disabled" : ""}>${sending ? "Sending..." : "Send"}</button>
+          <button class="button danger stop" type="button" ${stopping ? "disabled" : ""}>${stopping ? "Stopping..." : "Stop"}</button>
+          <button class="button secondary open" type="button">Open</button>
+        </div>
+      </div>
     `;
 
     const head = row.querySelector<HTMLButtonElement>(".activity-head");
     const output = row.querySelector<HTMLPreElement>(".activity-output");
+    const input = row.querySelector<HTMLInputElement>(".activity-command-input");
+    const sendButton = row.querySelector<HTMLButtonElement>(".activity-input .button.send");
+    const stopButton = row.querySelector<HTMLButtonElement>(".activity-input .button.stop");
     const openButton = row.querySelector<HTMLButtonElement>(".activity-open");
+    const openInputButton = row.querySelector<HTMLButtonElement>(".activity-input .button.open");
+
     head?.addEventListener("click", () => {
-      output?.classList.toggle("hidden");
+      options.onToggleExpanded(activity.target);
+    });
+
+    const send = () => {
+      const message = input?.value.trim() ?? "";
+      if (!message || !sendButton || sendButton.disabled) {
+        return;
+      }
+      void options.onSendToTarget(activity.target, message);
+    };
+
+    input?.addEventListener("input", () => {
+      const value = input.value;
+      options.onCommandDraftChange(activity.target, value);
+      if (sendButton) {
+        sendButton.disabled = !value.trim() || sending || stopping;
+      }
+    });
+
+    input?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        send();
+      }
+    });
+
+    sendButton?.addEventListener("click", send);
+    stopButton?.addEventListener("click", () => {
+      void options.onStopTarget(activity.target);
     });
     openButton?.addEventListener("click", () => {
       void options.onOpenTarget(activity.target);
     });
+    openInputButton?.addEventListener("click", () => {
+      void options.onOpenTarget(activity.target);
+    });
 
     list.append(row);
+    if (expanded && output) {
+      output.scrollTop = output.scrollHeight;
+    }
   }
 
   container.replaceChildren(panel);

@@ -61,6 +61,11 @@ type OpenTmuxResponse = {
   app: string;
 };
 
+type StopTmuxResponse = {
+  ok: true;
+  target: string;
+};
+
 export const api = {
   listTasks: async (filters: { status?: string; project_key?: string } = {}): Promise<TaskRecord[]> => {
     const body = await fetchJson<{ tasks: TaskRecord[] }>(withQuery("/api/tasks", filters));
@@ -152,6 +157,13 @@ export const api = {
 
   openTmuxTarget: async (target: string): Promise<OpenTmuxResponse> => {
     return fetchJson<OpenTmuxResponse>("/api/tmux/open", {
+      method: "POST",
+      body: JSON.stringify({ target }),
+    });
+  },
+
+  stopTmuxTarget: async (target: string): Promise<StopTmuxResponse> => {
+    return fetchJson<StopTmuxResponse>("/api/tmux/stop", {
       method: "POST",
       body: JSON.stringify({ target }),
     });
