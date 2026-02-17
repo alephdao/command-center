@@ -24,6 +24,13 @@ type ProcessResult = {
   code: number | null;
 };
 
+type TmuxClientRecord = {
+  tty: string;
+  session: string;
+  termName: string;
+  activityEpoch: number;
+};
+
 const truncateWindowName = (title: string): string => {
   const cleaned = title
     .toLowerCase()
@@ -248,6 +255,91 @@ const normalizeControlTarget = (target: string): string | null => {
   return trimmed;
 };
 
+const listTmuxClients = async (): Promise<TmuxClientRecord[]> => {
+  try {
+    const result = await runTmux([
+      "list-clients",
+      "-F",
+      "#{client_tty}\t#{client_session}\t#{client_termname}\t#{client_activity}",
+    ]);
+    if (result.code !== 0) {
+      return [];
+    }
+
+    return result.stdout
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const [ttyRaw, sessionRaw, termRaw, activityRaw] = line.split("\t");
+        const activity = Number(activityRaw);
+        return {
+          tty: ttyRaw?.trim() ?? "",
+          session: sessionRaw?.trim() ?? "",
+          termName: termRaw?.trim() ?? "",
+          activityEpoch: Number.isFinite(activity) ? activity : 0,
+        };
+      })
+      .filter((client) => client.tty.length > 0);
+  } catch {
+    return [];
+  }
+};
+
+const isGhosttyClient = (client: TmuxClientRecord): boolean =>
+  client.termName.toLowerCase().includes("ghostty");
+
+const pickGhosttyClient = (clients: TmuxClientRecord[]): TmuxClientRecord | null => {
+  const ghosttyClients = clients.filter(isGhosttyClient);
+  if (ghosttyClients.length === 0) {
+    return null;
+  }
+
+  const sorted = [...ghosttyClients].sort((left, right) => {
+    return right.activityEpoch - left.activityEpoch;
+  });
+
+  return sorted[0] ?? null;
+};
+
+const focusExistingTerminal = async (): Promise<string | null> => {
+  for (const appName of DEFAULT_TERMINAL_APPS) {
+    const result = await runProcess("osascript", ["-e", `tell application "${appName}" to activate`]);
+    if (result.code === 0) {
+      return appName;
+    }
+  }
+  return null;
+};
+
+const retargetGhosttyClient = async (target: string): Promise<{ ok: true; app: string } | { ok: false }> => {
+  const session = extractSessionFromTarget(target) ?? target;
+  if (!session) {
+    return { ok: false };
+  }
+
+  const clients = await listTmuxClients();
+  const selected = pickGhosttyClient(clients);
+  if (!selected) {
+    return { ok: false };
+  }
+
+  const switched = await runTmux(["switch-client", "-c", selected.tty, "-t", session]);
+  if (switched.code !== 0) {
+    return { ok: false };
+  }
+
+  if (target.includes(":")) {
+    const selectedWindow = await runTmux(["select-window", "-t", target]);
+    if (selectedWindow.code !== 0) {
+      return { ok: false };
+    }
+  }
+
+  const focusedApp = (await focusExistingTerminal()) ?? "Ghostty";
+  return { ok: true, app: focusedApp };
+};
+
 const buildOpenTmuxArgs = (target: string): string[] | null => {
   const session = extractSessionFromTarget(target) ?? target;
   if (!session) {
@@ -286,6 +378,15 @@ const openTargetInTerminal = async (
     return {
       ok: false,
       error: "Unable to parse tmux target.",
+    };
+  }
+
+  const reused = await retargetGhosttyClient(normalized);
+  if (reused.ok) {
+    return {
+      ok: true,
+      app: reused.app,
+      target: normalized,
     };
   }
 
