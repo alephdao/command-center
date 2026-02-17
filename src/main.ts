@@ -279,6 +279,14 @@ const renderActivityPanel = (): void => {
       state.activityChannelSearch = query;
       renderActivityPanel();
     },
+    onOpenTarget: async (target) => {
+      try {
+        const result = await api.openTmuxTarget(target);
+        toast(`Opened ${result.target} in ${result.app}`);
+      } catch (error) {
+        toast(error instanceof Error ? error.message : String(error), "error");
+      }
+    },
   });
 };
 
@@ -637,6 +645,9 @@ const renderDevChatPanel = (): void => {
     onStop: () => {
       void stopDevChat();
     },
+    onOpen: () => {
+      void openDevChat();
+    },
   });
 };
 
@@ -700,6 +711,17 @@ const stopDevChat = async (): Promise<void> => {
   } finally {
     state.devChatStopping = false;
     renderDevChatPanel();
+  }
+};
+
+const openDevChat = async (): Promise<void> => {
+  try {
+    const result = await api.openDevChat();
+    state.devChatTarget = result.target;
+    toast(`Opened ${result.target} in ${result.app}`);
+    renderDevChatPanel();
+  } catch (error) {
+    toast(error instanceof Error ? error.message : String(error), "error");
   }
 };
 

@@ -368,6 +368,13 @@ body {
   border-top: none;
 }
 
+.activity-top {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
 .activity-head {
   display: grid;
   grid-template-columns: 170px 1fr auto;
@@ -379,6 +386,24 @@ body {
   padding: 0;
   cursor: pointer;
   text-align: left;
+}
+
+.activity-open {
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  border: 1px solid var(--border-soft);
+  background: var(--panel-soft);
+  color: var(--activity-target);
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+  padding: 0;
+}
+
+.activity-open:hover {
+  color: var(--activity-target-hover);
+  border-color: var(--activity-target-hover);
 }
 
 .activity-head:hover .activity-target {
@@ -426,12 +451,54 @@ body {
 }
 
 .dev-chat-header {
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.dev-chat-toggle {
+  border: none;
+  background: transparent;
+  color: inherit;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  text-align: left;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  font: inherit;
+  padding: 7px 12px;
+  width: 100%;
   cursor: pointer;
-  user-select: none;
+}
+
+.dev-chat-chevron {
+  margin-left: 6px;
+}
+
+.dev-chat-open-icon {
+  width: 24px;
+  height: 24px;
+  margin-right: 10px;
+  border-radius: 5px;
+  border: 1px solid var(--border-soft);
+  background: var(--panel-soft);
+  color: var(--activity-target);
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+  padding: 0;
 }
 
 .dev-chat-header:hover {
   background: var(--dev-chat-header-hover);
+}
+
+.dev-chat-open-icon:hover {
+  color: var(--activity-target-hover);
+  border-color: var(--activity-target-hover);
 }
 
 .dev-chat-log {
@@ -450,7 +517,7 @@ body {
 
 .dev-chat-input {
   display: grid;
-  grid-template-columns: 1fr auto auto;
+  grid-template-columns: 1fr auto auto auto;
   gap: 8px;
   padding: 8px 10px;
   border-top: 1px solid var(--border-soft);
@@ -1039,6 +1106,11 @@ body {
   .activity-head {
     grid-template-columns: 1fr;
     gap: 2px;
+  }
+
+  .activity-top {
+    grid-template-columns: 1fr auto;
+    align-items: start;
   }
 
   .activity-toolbar {

@@ -55,6 +55,12 @@ type SendTmuxResponse = {
   created_window?: boolean;
 };
 
+type OpenTmuxResponse = {
+  ok: true;
+  target: string;
+  app: string;
+};
+
 export const api = {
   listTasks: async (filters: { status?: string; project_key?: string } = {}): Promise<TaskRecord[]> => {
     const body = await fetchJson<{ tasks: TaskRecord[] }>(withQuery("/api/tasks", filters));
@@ -142,6 +148,20 @@ export const api = {
       }),
     );
     return body.activities;
+  },
+
+  openTmuxTarget: async (target: string): Promise<OpenTmuxResponse> => {
+    return fetchJson<OpenTmuxResponse>("/api/tmux/open", {
+      method: "POST",
+      body: JSON.stringify({ target }),
+    });
+  },
+
+  openDevChat: async (): Promise<OpenTmuxResponse> => {
+    return fetchJson<OpenTmuxResponse>("/api/dev-chat/open", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
   },
 
   sendDevChat: async (message: string): Promise<{ ok: true; target: string }> => {

@@ -42,11 +42,15 @@ export const config = {
     startupPollMs: Number(process.env.COMMAND_CENTER_AGENT_STARTUP_POLL_MS ?? 250),
   },
   devChat: {
-    session: process.env.COMMAND_CENTER_DEV_CHAT_SESSION ?? "general",
+    session:
+      process.env.COMMAND_CENTER_DEV_CHAT_SESSION ??
+      process.env.COMMAND_CENTER_PROJECT_URBIT_SESSION ??
+      "urbit",
     window: process.env.COMMAND_CENTER_DEV_CHAT_WINDOW ?? "dev-chat",
     repoPath:
       process.env.COMMAND_CENTER_DEV_CHAT_PATH ??
-      "/Users/philipgalebach/coding-projects/_general/command-center",
+      process.env.COMMAND_CENTER_PROJECT_URBIT_PATH ??
+      "/Users/philipgalebach/coding-projects/URBIT",
   },
   server: {
     port: Number(process.env.COMMAND_CENTER_PORT ?? 3001),

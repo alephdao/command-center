@@ -5,6 +5,7 @@ type DevChatOptions = {
   stopping: boolean;
   target: string;
   onToggle: () => void;
+  onOpen: () => void;
   onSend: (message: string) => void;
   onStop: () => void;
 };
@@ -65,17 +66,29 @@ export const renderDevChat = (container: HTMLElement, options: DevChatOptions): 
   const panel = document.createElement("section");
   panel.className = "panel dev-chat";
 
-  const header = document.createElement("button");
+  const header = document.createElement("div");
   header.className = "panel-header dev-chat-header";
-  header.type = "button";
   header.innerHTML = `
-    <span>Dev Chat</span>
-    <div class="right">
-      <span class="target-chip" style="font-size:10px;padding:2px 6px;">${escapeHtml(options.target)}</span>
-      <span style="margin-left:6px">${options.expanded ? "\u25B2" : "\u25BC"}</span>
-    </div>
+    <button class="dev-chat-toggle" type="button">
+      <span>Dev Chat</span>
+      <div class="right">
+        <span class="target-chip" style="font-size:10px;padding:2px 6px;">${escapeHtml(options.target)}</span>
+        <span class="dev-chat-chevron">${options.expanded ? "\u25B2" : "\u25BC"}</span>
+      </div>
+    </button>
+    <button
+      class="dev-chat-open-icon"
+      type="button"
+      title="Open in Ghostty"
+      aria-label="Open Dev Chat in Ghostty"
+    >
+      &#8599;
+    </button>
   `;
-  header.addEventListener("click", options.onToggle);
+  const toggleButton = header.querySelector<HTMLButtonElement>(".dev-chat-toggle");
+  toggleButton?.addEventListener("click", options.onToggle);
+  const headerOpenButton = header.querySelector<HTMLButtonElement>(".dev-chat-open-icon");
+  headerOpenButton?.addEventListener("click", options.onOpen);
   panel.append(header);
 
   if (!options.expanded) {
@@ -104,6 +117,10 @@ export const renderDevChat = (container: HTMLElement, options: DevChatOptions): 
   stopButton.textContent = options.stopping ? "Stopping..." : "Stop";
   stopButton.disabled = options.stopping;
 
+  const openButton = document.createElement("button");
+  openButton.className = "button secondary open";
+  openButton.textContent = "Open";
+
   const send = () => {
     if (button.disabled) {
       return;
@@ -121,8 +138,13 @@ export const renderDevChat = (container: HTMLElement, options: DevChatOptions): 
     options.onStop();
   };
 
+  const open = () => {
+    options.onOpen();
+  };
+
   button.addEventListener("click", send);
   stopButton.addEventListener("click", stop);
+  openButton.addEventListener("click", open);
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
@@ -130,7 +152,7 @@ export const renderDevChat = (container: HTMLElement, options: DevChatOptions): 
     }
   });
 
-  inputBar.append(input, button, stopButton);
+  inputBar.append(input, button, stopButton, openButton);
   panel.append(inputBar);
 
   container.replaceChildren(panel);

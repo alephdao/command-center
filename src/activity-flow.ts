@@ -10,6 +10,7 @@ type ActivityFlowOptions = {
   onLimitChange: (limit: number) => void;
   onProjectFilterChange: (project: string) => void;
   onChannelSearchChange: (query: string) => void;
+  onOpenTarget: (target: string) => void | Promise<void>;
 };
 
 const formatRelative = (epochSeconds: number): string => {
@@ -142,19 +143,33 @@ export const renderActivityFlow = (container: HTMLElement, options: ActivityFlow
     row.className = "activity-item";
 
     row.innerHTML = `
-      <button class="activity-head" type="button">
-        <span class="activity-target">${escapeHtml(activity.target)}</span>
-        <span class="activity-command">${escapeHtml(activity.current_command ?? "unknown")}</span>
-        <span class="activity-time">${formatRelative(activity.activity_epoch)}</span>
-      </button>
+      <div class="activity-top">
+        <button class="activity-head" type="button">
+          <span class="activity-target">${escapeHtml(activity.target)}</span>
+          <span class="activity-command">${escapeHtml(activity.current_command ?? "unknown")}</span>
+          <span class="activity-time">${formatRelative(activity.activity_epoch)}</span>
+        </button>
+        <button
+          class="activity-open"
+          type="button"
+          title="Open in Ghostty"
+          aria-label="Open ${escapeHtml(activity.target)} in Ghostty"
+        >
+          &#8599;
+        </button>
+      </div>
       <div class="activity-preview">${escapeHtml(activity.preview || "(no output)")}</div>
       <pre class="activity-output hidden">${escapeHtml(activity.output || "(no captured output)")}</pre>
     `;
 
     const head = row.querySelector<HTMLButtonElement>(".activity-head");
     const output = row.querySelector<HTMLPreElement>(".activity-output");
+    const openButton = row.querySelector<HTMLButtonElement>(".activity-open");
     head?.addEventListener("click", () => {
       output?.classList.toggle("hidden");
+    });
+    openButton?.addEventListener("click", () => {
+      void options.onOpenTarget(activity.target);
     });
 
     list.append(row);

@@ -16,6 +16,13 @@ import { createDataStore } from "./db";
 const STATUS_SET = new Set<string>(TASK_STATUSES);
 const PRIORITY_SET = new Set(["high", "medium", "low"]);
 const MAX_WINDOW_NAME = 40;
+const DEFAULT_TERMINAL_APPS = ["Ghostty", "Ghosty"] as const;
+
+type ProcessResult = {
+  stdout: string;
+  stderr: string;
+  code: number | null;
+};
 
 const truncateWindowName = (title: string): string => {
   const cleaned = title
@@ -49,9 +56,9 @@ const runTmuxWithBun = async (
   return { stdout, stderr, code };
 };
 
-const runTmuxWithNode = (args: string[]): Promise<{ stdout: string; stderr: string; code: number | null }> =>
+const runProcess = (command: string, args: string[]): Promise<ProcessResult> =>
   new Promise((resolve, reject) => {
-    const child = spawn("tmux", args, { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
 
@@ -71,6 +78,8 @@ const runTmuxWithNode = (args: string[]): Promise<{ stdout: string; stderr: stri
       resolve({ stdout, stderr, code });
     });
   });
+
+const runTmuxWithNode = (args: string[]): Promise<ProcessResult> => runProcess("tmux", args);
 
 const runTmux = async (
   args: string[],
@@ -212,6 +221,87 @@ const extractSessionFromTarget = (target: string): string | null => {
   }
 
   return trimmed.slice(0, split).trim() || null;
+};
+
+const normalizeOpenTarget = (target: string): string | null => {
+  const trimmed = target.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  const withoutPane = trimmed.replace(/\.\d+$/, "");
+  if (!/^[a-zA-Z0-9_.:-]+$/.test(withoutPane)) {
+    return null;
+  }
+
+  return withoutPane;
+};
+
+const buildOpenTmuxArgs = (target: string): string[] | null => {
+  const session = extractSessionFromTarget(target) ?? target;
+  if (!session) {
+    return null;
+  }
+
+  if (!target.includes(":")) {
+    return ["new-session", "-A", "-s", session];
+  }
+
+  return [
+    "new-session",
+    "-A",
+    "-s",
+    session,
+    ";",
+    "select-window",
+    "-t",
+    target,
+  ];
+};
+
+const openTargetInTerminal = async (
+  target: string,
+): Promise<{ ok: true; app: string; target: string } | { ok: false; error: string }> => {
+  const normalized = normalizeOpenTarget(target);
+  if (!normalized) {
+    return {
+      ok: false,
+      error: "Invalid tmux target. Expected session:window or session:window.pane.",
+    };
+  }
+
+  const tmuxArgs = buildOpenTmuxArgs(normalized);
+  if (!tmuxArgs) {
+    return {
+      ok: false,
+      error: "Unable to parse tmux target.",
+    };
+  }
+
+  for (const appName of DEFAULT_TERMINAL_APPS) {
+    const result = await runProcess("open", [
+      "-n",
+      "-a",
+      appName,
+      "--args",
+      "-e",
+      "tmux",
+      ...tmuxArgs,
+    ]);
+
+    if (result.code === 0) {
+      return {
+        ok: true,
+        app: appName,
+        target: normalized,
+      };
+    }
+  }
+
+  return {
+    ok: false,
+    error: "Unable to launch Ghostty. Make sure it is installed and named Ghostty.",
+  };
 };
 
 const normalizeTarget = (target: string | null, task: TaskRecord | null): string | null => {
@@ -789,6 +879,31 @@ const main = async (): Promise<void> => {
     res.json({ activities });
   });
 
+  app.post("/api/tmux/open", async (req, res) => {
+    const { target } = req.body as { target?: unknown };
+
+    if (typeof target !== "string" || !target.trim()) {
+      res.status(400).json({ error: "target is required" });
+      return;
+    }
+
+    try {
+      const result = await openTargetInTerminal(target);
+      if (!result.ok) {
+        res.status(400).json({ error: result.error });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        target: result.target,
+        app: result.app,
+      });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
   app.post("/api/tmux/send", async (req, res) => {
     const { target, keys, task_id } = req.body as {
       target?: unknown;
@@ -1121,6 +1236,21 @@ const main = async (): Promise<void> => {
       }
 
       res.json({ ok: true, target });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  app.post("/api/dev-chat/open", async (_req, res) => {
+    try {
+      const target = await ensureDevChatWindow();
+      const result = await openTargetInTerminal(target);
+      if (!result.ok) {
+        res.status(400).json({ error: result.error });
+        return;
+      }
+
+      res.json({ ok: true, target: result.target, app: result.app });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
     }
