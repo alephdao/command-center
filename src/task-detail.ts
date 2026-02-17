@@ -4,8 +4,9 @@ import type {
   TaskPatchInput,
   TaskRecord,
   TaskStatus,
+  TmuxSessionRecord,
 } from "./types";
-import { resolveTaskTarget } from "./tmux-target";
+import { sessionFromTarget } from "./tmux-target";
 
 const STATUSES: TaskStatus[] = [
   "backlog",
@@ -21,9 +22,19 @@ const PRIORITIES = ["high", "medium", "low"];
 type TaskDetailOptions = {
   task: TaskRecord | null;
   visible: boolean;
+  tmuxSessions: TmuxSessionRecord[];
   onClose: () => void;
   onPatch: (taskId: number, patch: TaskPatchInput) => Promise<void>;
-  onSendTmux: (task: TaskRecord, command: string) => Promise<{ target: string }>;
+  onSendTmux: (
+    task: TaskRecord,
+    command: string,
+    targetOverride?: string,
+  ) => Promise<{ target: string }>;
+  onCreateTmuxWindow: (
+    session: string,
+    name: string,
+    projectKey: string,
+  ) => Promise<{ session: string; target: string; bootstrapped: boolean }>;
   onArchive: (taskId: number, archived: boolean) => Promise<void>;
   onDelete: (taskId: number) => Promise<void>;
   onLoadMeetings: (task: TaskRecord) => Promise<MeetingRecord[]>;
@@ -98,12 +109,35 @@ const getDraftState = (task: TaskRecord): TaskDraftState => {
   return existing;
 };
 
+const trimNullable = (value: string): string | null => {
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+};
+
+const normalizeWindowTarget = (sessionValue: string, windowValue: string): string | null => {
+  const session = trimNullable(sessionValue);
+  const window = trimNullable(windowValue);
+  if (!window) {
+    return null;
+  }
+
+  if (window.includes(":")) {
+    return window;
+  }
+
+  return session ? `${session}:${window}` : window;
+};
+
+const resolveTargetFromDraft = (draft: TaskDraftValues): string | null => {
+  const windowTarget = normalizeWindowTarget(draft.tmux_session, draft.tmux_window);
+  if (windowTarget) {
+    return windowTarget;
+  }
+  return trimNullable(draft.tmux_session);
+};
+
 const buildPatchFromDraft = (task: TaskRecord, draft: TaskDraftValues): TaskPatchInput => {
   const patch: TaskPatchInput = {};
-  const nullable = (value: string): string | null => {
-    const trimmed = value.trim();
-    return trimmed ? trimmed : null;
-  };
 
   const title = draft.title.trim() || task.title;
   if (title !== task.title) {
@@ -126,42 +160,42 @@ const buildPatchFromDraft = (task: TaskRecord, draft: TaskDraftValues): TaskPatc
     patch.project_key = project;
   }
 
-  const session = nullable(draft.tmux_session);
+  const session = trimNullable(draft.tmux_session);
   if (session !== (task.tmux_session ?? null)) {
     patch.tmux_session = session;
   }
 
-  const windowValue = nullable(draft.tmux_window);
+  const windowValue = trimNullable(draft.tmux_window);
   if (windowValue !== (task.tmux_window ?? null)) {
     patch.tmux_window = windowValue;
   }
 
-  const assigneeKey = nullable(draft.assignee_key);
+  const assigneeKey = trimNullable(draft.assignee_key);
   if (assigneeKey !== (task.assignee_key ?? null)) {
     patch.assignee_key = assigneeKey;
   }
 
-  const assigneeName = nullable(draft.assignee_name);
+  const assigneeName = trimNullable(draft.assignee_name);
   if (assigneeName !== (task.assignee_name ?? null)) {
     patch.assignee_name = assigneeName;
   }
 
-  const description = nullable(draft.description);
+  const description = trimNullable(draft.description);
   if (description !== (task.description ?? null)) {
     patch.description = description;
   }
 
-  const planPath = nullable(draft.plan_path);
+  const planPath = trimNullable(draft.plan_path);
   if (planPath !== (task.plan_path ?? null)) {
     patch.plan_path = planPath;
   }
 
-  const testPath = nullable(draft.test_results_path);
+  const testPath = trimNullable(draft.test_results_path);
   if (testPath !== (task.test_results_path ?? null)) {
     patch.test_results_path = testPath;
   }
 
-  const branch = nullable(draft.git_branch);
+  const branch = trimNullable(draft.git_branch);
   if (branch !== (task.git_branch ?? null)) {
     patch.git_branch = branch;
   }
@@ -235,10 +269,17 @@ export const renderTaskDetail = (container: HTMLElement, options: TaskDetailOpti
   }
 
   const task = options.task;
-  const resolvedTarget = resolveTaskTarget(task);
   const context = getContextState(task.id);
   const draftState = getDraftState(task);
   const draft = draftState.values;
+  const resolvedTarget = resolveTargetFromDraft(draft);
+  const knownTmuxSessions = Array.from(
+    new Set(
+      options.tmuxSessions
+        .map((record) => record.session.trim())
+        .filter((session) => session.length > 0),
+    ),
+  ).sort();
 
   modal.innerHTML = `
     <div class="modal-panel">
@@ -291,12 +332,17 @@ export const renderTaskDetail = (container: HTMLElement, options: TaskDetailOpti
 
         <label class="field">
           <span class="field-label">tmux Session</span>
-          <input class="text-input" id="task-session" value="${escapeHtml(draft.tmux_session)}" />
+          <input class="text-input" id="task-session" list="task-session-options" value="${escapeHtml(draft.tmux_session)}" />
+          <datalist id="task-session-options">
+            ${knownTmuxSessions
+              .map((session) => `<option value="${escapeHtml(session)}"></option>`)
+              .join("")}
+          </datalist>
         </label>
 
         <label class="field">
           <span class="field-label">tmux Window</span>
-          <input class="text-input" id="task-window" value="${escapeHtml(draft.tmux_window)}" />
+          <input class="text-input" id="task-window" value="${escapeHtml(draft.tmux_window)}" placeholder="default:2 or 2" />
         </label>
 
         <label class="field">
@@ -309,6 +355,20 @@ export const renderTaskDetail = (container: HTMLElement, options: TaskDetailOpti
           <input class="text-input" id="task-assignee-name" value="${escapeHtml(draft.assignee_name)}" />
         </label>
       </div>
+
+      <section class="section">
+        <div class="section-title">tmux Target</div>
+        <div class="row">
+          <div class="row-label">Existing Window</div>
+          <select class="select-input" id="task-window-existing"></select>
+          <button class="button secondary" id="task-window-attach-existing">Attach</button>
+        </div>
+        <div class="row">
+          <div class="row-label">New Window</div>
+          <input class="text-input" id="task-window-new-name" placeholder="Optional name (defaults to task title)" />
+          <button class="button secondary" id="task-window-create">Create + Attach</button>
+        </div>
+      </section>
 
       <section class="section">
         <div class="section-title">Description</div>
@@ -386,7 +446,9 @@ export const renderTaskDetail = (container: HTMLElement, options: TaskDetailOpti
       <section class="section">
         <div class="section-title">tmux Command</div>
         <div class="modal-tmux">
-          <span class="target-chip ${resolvedTarget ? "" : "no-target"}">${escapeHtml(resolvedTarget ?? "no target")}</span>
+          <span class="target-chip ${resolvedTarget ? "" : "no-target"}" id="task-target-chip">${escapeHtml(
+            resolvedTarget ?? "no target",
+          )}</span>
           <input class="text-input" id="modal-cmd-input" placeholder="Type command and press Enter" />
           <button class="button" id="modal-cmd-send">Send</button>
         </div>
@@ -397,6 +459,13 @@ export const renderTaskDetail = (container: HTMLElement, options: TaskDetailOpti
   const saveButton = modal.querySelector<HTMLButtonElement>("#task-save");
   const saveStateLabel = modal.querySelector<HTMLSpanElement>("#task-save-state");
   const closeButton = modal.querySelector<HTMLButtonElement>("#modal-close");
+  const targetChip = modal.querySelector<HTMLSpanElement>("#task-target-chip");
+  const sessionInput = modal.querySelector<HTMLInputElement>("#task-session");
+  const windowInput = modal.querySelector<HTMLInputElement>("#task-window");
+  const existingWindowSelect = modal.querySelector<HTMLSelectElement>("#task-window-existing");
+  const attachExistingButton = modal.querySelector<HTMLButtonElement>("#task-window-attach-existing");
+  const newWindowNameInput = modal.querySelector<HTMLInputElement>("#task-window-new-name");
+  const createWindowButton = modal.querySelector<HTMLButtonElement>("#task-window-create");
 
   const renderSaveState = (): void => {
     if (saveButton) {
@@ -417,6 +486,63 @@ export const renderTaskDetail = (container: HTMLElement, options: TaskDetailOpti
   const markDirty = (): void => {
     draftState.dirty = true;
     renderSaveState();
+  };
+
+  const renderTargetChip = (): void => {
+    if (!targetChip) {
+      return;
+    }
+
+    const target = resolveTargetFromDraft(draftState.values);
+    targetChip.textContent = target ?? "no target";
+    targetChip.classList.toggle("no-target", !target);
+  };
+
+  const syncAttachExistingButton = (): void => {
+    if (!attachExistingButton || !existingWindowSelect) {
+      return;
+    }
+    attachExistingButton.disabled = !existingWindowSelect.value.trim();
+  };
+
+  const syncExistingWindowOptions = (): void => {
+    if (!existingWindowSelect) {
+      return;
+    }
+
+    const session = trimNullable(draftState.values.tmux_session);
+    const sessionRecord = session
+      ? options.tmuxSessions.find((record) => record.session === session)
+      : null;
+    const windows = sessionRecord?.windows ?? [];
+    const currentTarget = normalizeWindowTarget(draftState.values.tmux_session, draftState.values.tmux_window);
+    const knownTargets = new Set<string>();
+    const optionRows: string[] = [];
+
+    if (!session) {
+      optionRows.push('<option value="">Set tmux session first</option>');
+    } else if (windows.length === 0) {
+      optionRows.push('<option value="">No windows found for this session</option>');
+    } else {
+      optionRows.push('<option value="">Select existing window</option>');
+    }
+
+    for (const window of windows) {
+      knownTargets.add(window.target);
+      optionRows.push(
+        `<option value="${escapeHtml(window.target)}">${escapeHtml(`${window.target} (${window.name})`)}</option>`,
+      );
+    }
+
+    if (currentTarget && !knownTargets.has(currentTarget)) {
+      optionRows.push(
+        `<option value="${escapeHtml(currentTarget)}">${escapeHtml(`${currentTarget} (current)`)}</option>`,
+      );
+    }
+
+    existingWindowSelect.innerHTML = optionRows.join("");
+    existingWindowSelect.value = currentTarget ?? "";
+    syncAttachExistingButton();
   };
 
   const saveDraft = async (manual: boolean): Promise<boolean> => {
@@ -551,6 +677,96 @@ export const renderTaskDetail = (container: HTMLElement, options: TaskDetailOpti
     draftState.values.description = value;
   });
 
+  sessionInput?.addEventListener("input", () => {
+    renderTargetChip();
+    syncExistingWindowOptions();
+  });
+
+  windowInput?.addEventListener("input", () => {
+    renderTargetChip();
+    syncExistingWindowOptions();
+  });
+
+  existingWindowSelect?.addEventListener("change", () => {
+    syncAttachExistingButton();
+  });
+
+  attachExistingButton?.addEventListener("click", () => {
+    const selected = existingWindowSelect?.value.trim();
+    if (!selected) {
+      options.onToast("Choose an existing tmux window first.", "error");
+      return;
+    }
+
+    const parsedSession = sessionFromTarget(selected);
+    if (parsedSession) {
+      draftState.values.tmux_session = parsedSession;
+      if (sessionInput) {
+        sessionInput.value = parsedSession;
+      }
+    }
+    draftState.values.tmux_window = selected;
+    if (windowInput) {
+      windowInput.value = selected;
+    }
+
+    markDirty();
+    renderTargetChip();
+    syncExistingWindowOptions();
+    options.onToast(`Attached to ${selected}`);
+  });
+
+  createWindowButton?.addEventListener("click", async () => {
+    if (createWindowButton.disabled) {
+      return;
+    }
+
+    const session = trimNullable(draftState.values.tmux_session);
+    if (!session) {
+      options.onToast("Set tmux session first.", "error");
+      sessionInput?.focus();
+      return;
+    }
+
+    const windowName =
+      trimNullable(newWindowNameInput?.value ?? "") ?? trimNullable(draftState.values.title) ?? "task";
+    const projectKey = trimNullable(draftState.values.project_key) ?? task.project_key;
+
+    createWindowButton.disabled = true;
+    createWindowButton.textContent = "Creating...";
+    if (newWindowNameInput) {
+      newWindowNameInput.disabled = true;
+    }
+
+    try {
+      const created = await options.onCreateTmuxWindow(session, windowName, projectKey);
+      draftState.values.tmux_session = created.session;
+      draftState.values.tmux_window = created.target;
+      if (sessionInput) {
+        sessionInput.value = created.session;
+      }
+      if (windowInput) {
+        windowInput.value = created.target;
+      }
+      if (newWindowNameInput) {
+        newWindowNameInput.value = "";
+      }
+
+      markDirty();
+      renderTargetChip();
+      syncExistingWindowOptions();
+      options.onToast(`Created and attached ${created.target}`);
+    } catch (error) {
+      options.onToast(error instanceof Error ? error.message : String(error), "error");
+    } finally {
+      createWindowButton.disabled = false;
+      createWindowButton.textContent = "Create + Attach";
+      if (newWindowNameInput) {
+        newWindowNameInput.disabled = false;
+      }
+    }
+  });
+
   const clearPlan = modal.querySelector<HTMLButtonElement>("#task-plan-clear");
   const planInput = modal.querySelector<HTMLInputElement>("#task-plan");
   clearPlan?.addEventListener("click", () => {
@@ -573,6 +789,8 @@ export const renderTaskDetail = (container: HTMLElement, options: TaskDetailOpti
     markDirty();
   });
 
+  renderTargetChip();
+  syncExistingWindowOptions();
   renderSaveState();
 
   const patchImmediately = async (patch: TaskPatchInput): Promise<void> => {
@@ -666,7 +884,7 @@ export const renderTaskDetail = (container: HTMLElement, options: TaskDetailOpti
       return;
     }
 
-    const target = resolveTaskTarget(task);
+    const target = resolveTargetFromDraft(draftState.values);
     if (!target) {
       options.onToast("Task has no tmux target.", "error");
       return;
@@ -675,7 +893,7 @@ export const renderTaskDetail = (container: HTMLElement, options: TaskDetailOpti
     sendButton!.disabled = true;
 
     try {
-      const result = await options.onSendTmux(task, command);
+      const result = await options.onSendTmux(task, command, target);
       options.onToast(`Sent to ${result.target}`);
       if (cmdInput) {
         cmdInput.value = "";

@@ -66,6 +66,19 @@ type StopTmuxResponse = {
   target: string;
 };
 
+type CreateTmuxWindowPayload = {
+  session: string;
+  name: string;
+  project_key?: string;
+};
+
+type CreateTmuxWindowResponse = {
+  ok: true;
+  session: string;
+  target: string;
+  bootstrapped: boolean;
+};
+
 export const api = {
   listTasks: async (filters: { status?: string; project_key?: string } = {}): Promise<TaskRecord[]> => {
     const body = await fetchJson<{ tasks: TaskRecord[] }>(withQuery("/api/tasks", filters));
@@ -143,6 +156,13 @@ export const api = {
   listTmuxSessions: async (): Promise<TmuxSessionRecord[]> => {
     const body = await fetchJson<{ sessions: TmuxSessionRecord[] }>("/api/tmux/sessions");
     return body.sessions;
+  },
+
+  createTmuxWindow: async (payload: CreateTmuxWindowPayload): Promise<CreateTmuxWindowResponse> => {
+    return fetchJson<CreateTmuxWindowResponse>("/api/tmux/create-window", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
   },
 
   listTmuxActivity: async (limit = 5, lines = 24): Promise<TmuxActivityRecord[]> => {

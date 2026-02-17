@@ -318,10 +318,11 @@ const renderActivityPanel = (): void => {
 const sendTaskCommand = async (
   task: TaskRecord,
   command: string,
+  targetOverride?: string,
 ): Promise<{ target: string }> => {
   const response = await api.sendTmuxCommand({
     task_id: task.id,
-    target: resolveTaskTarget(task) ?? undefined,
+    target: targetOverride ?? resolveTaskTarget(task) ?? undefined,
     keys: command,
   });
 
@@ -532,6 +533,7 @@ const render = (): void => {
   renderTaskDetail(modalRoot, {
     task: getTaskById(state.modalTaskId),
     visible: state.modalTaskId !== null,
+    tmuxSessions: state.tmuxSessions,
     onClose: () => {
       state.modalTaskId = null;
       render();
@@ -539,8 +541,18 @@ const render = (): void => {
     onPatch: async (taskId, patch) => {
       await patchTask(taskId, patch);
     },
-    onSendTmux: async (task, command) => {
-      return sendTaskCommand(task, command);
+    onSendTmux: async (task, command, targetOverride) => {
+      return sendTaskCommand(task, command, targetOverride);
+    },
+    onCreateTmuxWindow: async (session, name, projectKey) => {
+      const created = await api.createTmuxWindow({
+        session,
+        name,
+        project_key: projectKey,
+      });
+      await loadTmuxSessions();
+      render();
+      return created;
     },
     onArchive: async (taskId, archived) => {
       try {
